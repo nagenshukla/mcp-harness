@@ -93,6 +93,12 @@ async def test_allow_list_from_yaml_bare_list(tmp_path):
     assert await client.call("search_customer", {"customer_id": "c1"})
 
 
+def test_rule_from_dict_scalar_subjects():
+    rule = Rule.from_dict({"principals": "svc-a", "teams": "finance"})
+    assert rule.principals == {"svc-a"}
+    assert rule.teams == {"finance"}
+
+
 async def test_deny_list_from_yaml(tmp_path):
     policy = tmp_path / "p.yaml"
     policy.write_text(
