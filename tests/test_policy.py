@@ -116,6 +116,13 @@ def test_pii_redactor_patterns():
     assert nested["ok"][1] == "[REDACTED_EMAIL]"
 
 
+def test_pii_redactor_preserves_tuple_type():
+    r = PIIRedactor()
+    out = r.redact(("a@b.com", ["x", "c@d.io"], 42))
+    assert isinstance(out, tuple)
+    assert out == ("[REDACTED_EMAIL]", ["x", "[REDACTED_EMAIL]"], 42)
+
+
 def test_pii_redactor_extra_patterns():
     r = PIIRedactor(extra_patterns={"employee_id": (r"EMP-\d{4}", "[REDACTED_EMPLOYEE_ID]")})
     assert r.redact_text("badge EMP-1234") == "badge [REDACTED_EMPLOYEE_ID]"
