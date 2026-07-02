@@ -15,6 +15,17 @@ def test_token_counter_heuristic():
     assert counter.count({"a": 1}) > 0
 
 
+def test_token_counter_handles_none_and_unserializable():
+    counter = TokenCounter(chars_per_token=4.0)
+    # None is worth zero tokens, distinct from the empty string path.
+    assert counter.count(None) == 0
+    # A circular reference makes json.dumps raise; count() falls back to str(obj)
+    # rather than propagating, so attribution never crashes on odd payloads.
+    circular: list = []
+    circular.append(circular)
+    assert counter.count(circular) > 0
+
+
 def test_pricing_model_cost():
     price = ModelPrice(input_per_1k=2.0, output_per_1k=4.0)
     assert price.cost(1000, 500) == 2.0 + 2.0
