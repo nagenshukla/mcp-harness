@@ -82,6 +82,11 @@ async def test_retry_exhausts_and_reraises():
         await always_fails()
 
 
+def test_retry_rejects_non_positive_max_attempts():
+    with pytest.raises(ValueError, match="max_attempts must be >= 1"):
+        Retry(max_attempts=0)
+
+
 def test_retry_works_on_sync_functions():
     attempts = {"n": 0}
 
