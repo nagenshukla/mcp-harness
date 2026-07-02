@@ -27,6 +27,16 @@ async def test_api_key_resolves_principal_from_header():
     assert principal.has_scope("mcp.tools")
 
 
+async def test_api_key_header_lookup_is_case_insensitive():
+    # HTTP transports may normalise header case differently (X-API-Key, X-Api-Key, ...);
+    # the key must still resolve regardless of how the header name is cased.
+    auth = APIKeyAuth(keys={"sk-1": {"id": "svc-a"}})
+    for header_name in ("X-API-Key", "X-Api-Key", "X-API-KEY"):
+        principal = await auth.authenticate({header_name: "sk-1"})
+        assert principal is not None
+        assert principal.id == "svc-a"
+
+
 async def test_api_key_missing_or_wrong_is_rejected():
     h = _harness_with(APIKeyAuth(keys={"sk-1": {"id": "svc-a"}}))
     with pytest.raises(AuthenticationError):
