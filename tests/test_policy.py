@@ -93,6 +93,12 @@ async def test_allow_list_from_yaml_bare_list(tmp_path):
     assert await client.call("search_customer", {"customer_id": "c1"})
 
 
+def test_rule_from_dict_scalar_subjects():
+    rule = Rule.from_dict({"principals": "svc-a", "teams": "finance"})
+    assert rule.principals == {"svc-a"}
+    assert rule.teams == {"finance"}
+
+
 async def test_deny_list_from_yaml(tmp_path):
     policy = tmp_path / "p.yaml"
     policy.write_text(
@@ -114,6 +120,13 @@ def test_pii_redactor_patterns():
     nested = r.redact({"note": "call 415-555-1234", "ok": [1, "x@y.io"]})
     assert "[REDACTED_PHONE]" in nested["note"]
     assert nested["ok"][1] == "[REDACTED_EMAIL]"
+
+
+def test_pii_redactor_preserves_tuple_type():
+    r = PIIRedactor()
+    out = r.redact(("a@b.com", ["x", "c@d.io"], 42))
+    assert isinstance(out, tuple)
+    assert out == ("[REDACTED_EMAIL]", ["x", "[REDACTED_EMAIL]"], 42)
 
 
 def test_pii_redactor_extra_patterns():

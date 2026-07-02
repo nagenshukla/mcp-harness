@@ -106,8 +106,8 @@ class RedisQuotaStore(QuotaStore):
         self.client = client
         self.namespace = namespace
 
-    def _not_implemented(self) -> QuotaExceeded:
-        raise NotImplementedError(
+    def _not_implemented(self) -> NotImplementedError:
+        return NotImplementedError(
             "RedisQuotaStore is an extension point in v0.1. Subclass it and implement "
             "rate_check / acquire_slot / release_slot against your Redis deployment."
         )

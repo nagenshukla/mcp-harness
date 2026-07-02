@@ -43,6 +43,22 @@ async def test_circuit_half_open_recovers_on_success():
     assert breaker.state is CircuitState.CLOSED
 
 
+def test_circuit_breaker_works_on_sync_functions():
+    breaker = CircuitBreaker(failure_threshold=2, recovery_timeout=60.0)
+
+    @breaker
+    def flaky() -> None:
+        raise RuntimeError("down")
+
+    for _ in range(2):
+        with pytest.raises(RuntimeError):
+            flaky()
+    assert breaker.state is CircuitState.OPEN
+    # Now calls fail fast without invoking the function.
+    with pytest.raises(CircuitOpen):
+        flaky()
+
+
 async def test_retry_succeeds_after_transient_failures():
     attempts = {"n": 0}
 
@@ -64,6 +80,11 @@ async def test_retry_exhausts_and_reraises():
 
     with pytest.raises(RuntimeError, match="permanent"):
         await always_fails()
+
+
+def test_retry_rejects_non_positive_max_attempts():
+    with pytest.raises(ValueError, match="max_attempts must be >= 1"):
+        Retry(max_attempts=0)
 
 
 def test_retry_works_on_sync_functions():

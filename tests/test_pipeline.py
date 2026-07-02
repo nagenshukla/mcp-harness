@@ -5,8 +5,15 @@ from __future__ import annotations
 import pytest
 
 from mcp_harness import Harness
-from mcp_harness.core.context import NextCall, ToolCallContext
+from mcp_harness.core.context import CallStatus, NextCall, ToolCallContext, classify_status
 from mcp_harness.core.middleware import BaseMiddleware
+from mcp_harness.errors import (
+    AuthenticationError,
+    AuthorizationError,
+    CircuitOpen,
+    PolicyDenied,
+    QuotaExceeded,
+)
 from mcp_harness.testing import HarnessTestClient, MockPrincipal
 
 
@@ -94,6 +101,21 @@ async def test_tool_exception_propagates():
 
     with pytest.raises(ValueError, match="kaboom"):
         await h.dispatch("boom", {})
+
+
+def test_classify_status_marks_governance_rejections_denied():
+    # Auth and quota rejections are DENIED, including the PolicyDenied subclass.
+    assert classify_status(AuthenticationError("no creds")) is CallStatus.DENIED
+    assert classify_status(AuthorizationError("forbidden")) is CallStatus.DENIED
+    assert classify_status(PolicyDenied("t", "blocked")) is CallStatus.DENIED
+    assert classify_status(QuotaExceeded("principal", "over limit")) is CallStatus.DENIED
+
+
+def test_classify_status_marks_other_failures_error():
+    # A tripped circuit is a dependency failure, not a governance rejection, so it is ERROR
+    # despite also being a HarnessError.
+    assert classify_status(CircuitOpen("db")) is CallStatus.ERROR
+    assert classify_status(RuntimeError("boom")) is CallStatus.ERROR
 
 
 def test_repr_mentions_tools_and_layers():

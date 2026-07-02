@@ -104,10 +104,10 @@ Then attribute spend:
 $ mcp-harness daily-rollup costs.jsonl
 cost_center     calls      in_tok     out_tok      cost_usd
 ----------------------------------------------------------
-finance            42        5\,210       9\,830        0.1284
-platform           18        1\,940       3\,110        0.0451
+finance            42        5210         9830        0.1284
+platform           18        1940         3110        0.0451
 ----------------------------------------------------------
-TOTAL              60        7\,150      12\,940        0.1735
+TOTAL              60        7150        12940        0.1735
 ```
 
 ## How it works

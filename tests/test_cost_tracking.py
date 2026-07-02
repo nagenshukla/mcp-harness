@@ -15,6 +15,17 @@ def test_token_counter_heuristic():
     assert counter.count({"a": 1}) > 0
 
 
+def test_token_counter_handles_none_and_unserializable():
+    counter = TokenCounter(chars_per_token=4.0)
+    # None is worth zero tokens, distinct from the empty string path.
+    assert counter.count(None) == 0
+    # A circular reference makes json.dumps raise; count() falls back to str(obj)
+    # rather than propagating, so attribution never crashes on odd payloads.
+    circular: list = []
+    circular.append(circular)
+    assert counter.count(circular) > 0
+
+
 def test_pricing_model_cost():
     price = ModelPrice(input_per_1k=2.0, output_per_1k=4.0)
     assert price.cost(1000, 500) == 2.0 + 2.0
@@ -27,6 +38,24 @@ def test_cost_center_resolver_variants():
     assert make_cost_center_resolver(None)(p) == "finance"
     assert make_cost_center_resolver({"finance": "CC-100"})(p) == "CC-100"
     assert make_cost_center_resolver(lambda pr: "custom")(p) == "custom"
+
+
+def test_default_resolver_prefers_cost_center_claim_over_team():
+    # An explicit cost_center claim takes precedence over the team.
+    p = MockPrincipal("u", team="finance", cost_center="CC-EXPLICIT")
+    assert make_cost_center_resolver(None)(p) == "CC-EXPLICIT"
+
+
+def test_default_resolver_falls_back_to_unattributed():
+    # No cost_center claim and no team -> the "unattributed" bucket.
+    p = MockPrincipal("u")
+    assert make_cost_center_resolver(None)(p) == "unattributed"
+
+
+def test_mapping_resolver_uses_wildcard_for_unlisted_team():
+    # A "*" entry catches teams not named explicitly in the mapping.
+    resolve = make_cost_center_resolver({"finance": "CC-100", "*": "CC-OTHER"})
+    assert resolve(MockPrincipal("u", team="platform")) == "CC-OTHER"
 
 
 async def test_cost_record_emitted_with_attribution(list_sink):
