@@ -45,6 +45,28 @@ def test_daily_rollup_json_grouped_by_team(tmp_path, capsys):
     assert data["platform"]["calls"] == 1
 
 
+def test_daily_rollup_skips_blank_and_malformed_lines(tmp_path, capsys):
+    path = tmp_path / "costs.jsonl"
+    path.write_text(
+        json.dumps(_RECORDS[0]) + "\n\nnot json\n" + json.dumps(_RECORDS[1]) + "\n",
+        encoding="utf-8",
+    )
+    rc = main(["daily-rollup", str(path), "--group-by", "team", "--json"])
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert "warning: skipping malformed line 3" in captured.err
+    data = json.loads(captured.out)
+    assert data["finance"]["calls"] == 2
+
+
+def test_daily_rollup_no_matches_prints_message(tmp_path, capsys):
+    path = _write_jsonl(tmp_path)
+    rc = main(["daily-rollup", str(path), "--date", "2099-01-01"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "No cost records matched." in out
+
+
 def test_daily_rollup_date_filter(tmp_path, capsys):
     path = _write_jsonl(tmp_path)
     rc = main(["daily-rollup", str(path), "--group-by", "team", "--date", "2026-06-27", "--json"])

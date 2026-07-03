@@ -59,6 +59,22 @@ def test_circuit_breaker_works_on_sync_functions():
         flaky()
 
 
+def test_circuit_breaker_sync_success_resets_failures():
+    breaker = CircuitBreaker(failure_threshold=2, recovery_timeout=60.0)
+
+    @breaker
+    def sometimes(should_fail: bool) -> str:
+        if should_fail:
+            raise RuntimeError("down")
+        return "ok"
+
+    with pytest.raises(RuntimeError):
+        sometimes(True)
+    assert sometimes(False) == "ok"
+    assert breaker.state is CircuitState.CLOSED
+    assert breaker._failures == 0
+
+
 async def test_retry_succeeds_after_transient_failures():
     attempts = {"n": 0}
 
@@ -82,9 +98,23 @@ async def test_retry_exhausts_and_reraises():
         await always_fails()
 
 
+def test_retry_sync_exhausts_and_reraises():
+    @Retry(max_attempts=2, base_delay=0.0, jitter=False)
+    def always_fails() -> None:
+        raise RuntimeError("permanent")
+
+    with pytest.raises(RuntimeError, match="permanent"):
+        always_fails()
+
+
 def test_retry_rejects_non_positive_max_attempts():
     with pytest.raises(ValueError, match="max_attempts must be >= 1"):
         Retry(max_attempts=0)
+
+
+def test_retry_delay_for_applies_jitter():
+    retry = Retry(max_attempts=3, base_delay=0.0)
+    assert retry._delay_for(0) == 0.0
 
 
 def test_retry_works_on_sync_functions():

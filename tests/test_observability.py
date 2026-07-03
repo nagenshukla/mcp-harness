@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 
 from mcp_harness import Harness
@@ -64,3 +65,26 @@ async def test_metrics_snapshot_counts_calls():
         total = sum(snap["tool_calls_total"].values())
         assert total == 2
         assert snap["tool_call_duration_seconds_count"]["ping"] == 2
+
+
+async def test_metrics_snapshot_counts_errors():
+    metrics = Metrics()
+    h = Harness(name="t", middleware=[metrics])
+
+    @h.tool()
+    async def boom() -> None:
+        raise ValueError("kaboom")
+
+    client = HarnessTestClient(h, principal=MockPrincipal(team="finance"))
+    with contextlib.suppress(ValueError):
+        await client.call("boom")
+
+    if not metrics.prometheus_available:
+        snap = metrics.snapshot()
+        assert snap["tool_call_errors_total"]["boom,finance"] == 1
+
+
+def test_metrics_registry_none_without_prometheus():
+    metrics = Metrics()
+    if not metrics.prometheus_available:
+        assert metrics.registry is None
