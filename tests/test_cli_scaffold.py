@@ -50,6 +50,18 @@ def test_wrap_handles_aliased_import_var(tmp_path):
     assert "from app import server as _server" in text
 
 
+def test_wrap_refuses_to_overwrite_without_force(tmp_path):
+    src = tmp_path / "myserver.py"
+    src.write_text(
+        "from mcp.server.fastmcp import FastMCP\n\nmcp = FastMCP('demo')\n",
+        encoding="utf-8",
+    )
+    assert main(["wrap", str(src)]) == 0
+    assert main(["wrap", str(src)]) == 1
+    # --force allows it.
+    assert main(["wrap", str(src), "--force"]) == 0
+
+
 def test_wrap_errors_when_no_fastmcp(tmp_path):
     src = tmp_path / "plain.py"
     src.write_text("x = 1\n", encoding="utf-8")

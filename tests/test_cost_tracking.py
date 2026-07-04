@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from mcp_harness import Harness
 from mcp_harness.governance import CostTracking, PricingModel, TokenCounter
 from mcp_harness.governance.cost_tracking import ModelPrice, make_cost_center_resolver
@@ -24,6 +26,14 @@ def test_token_counter_handles_none_and_unserializable():
     circular: list = []
     circular.append(circular)
     assert counter.count(circular) > 0
+
+
+def test_token_counter_falls_back_when_tiktoken_missing():
+    # tiktoken is not a core dependency; requesting a model/encoding without it
+    # installed must fall back to the heuristic instead of raising.
+    counter = TokenCounter(model="gpt-4", chars_per_token=4.0)
+    assert counter._encoder is None
+    assert counter.count_text("abcdefgh") == 2
 
 
 def test_pricing_model_cost():
@@ -55,6 +65,19 @@ def test_default_resolver_falls_back_to_unattributed():
 def test_mapping_resolver_uses_wildcard_for_unlisted_team():
     # A "*" entry catches teams not named explicitly in the mapping.
     resolve = make_cost_center_resolver({"finance": "CC-100", "*": "CC-OTHER"})
+    assert resolve(MockPrincipal("u", team="platform")) == "CC-OTHER"
+
+
+def test_resolver_rejects_unsupported_spec_type():
+    with pytest.raises(TypeError, match="Cannot interpret"):
+        make_cost_center_resolver(123)  # type: ignore[arg-type]
+
+
+def test_yaml_path_resolver_reads_mapping_from_file(tmp_path):
+    path = tmp_path / "cost_centers.yaml"
+    path.write_text("finance: CC-100\n'*': CC-OTHER\n")
+    resolve = make_cost_center_resolver(str(path))
+    assert resolve(MockPrincipal("u", team="finance")) == "CC-100"
     assert resolve(MockPrincipal("u", team="platform")) == "CC-OTHER"
 
 
