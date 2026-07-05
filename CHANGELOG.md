@@ -6,6 +6,20 @@ All notable changes to `mcp-harness` are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- `RedisQuotaStore._not_implemented()` now returns the `NotImplementedError` instead of raising it
+  directly, so callers can `raise self._not_implemented()` as intended instead of the method
+  raising before it can be returned.
+
+### Changed
+- `OTELTracing` explicitly declares `self._tracer` typing so the optional-`otel` no-op path type
+  checks cleanly.
+- README: documented `Harness.from_fastmcp` and the `wrap`/`init` CLI commands, and cleaned up the
+  `daily-rollup` sample output.
+- Expanded test coverage across audit, auth, CLI, cost tracking, observability, pipeline, policy,
+  quotas, resilience, and sinks.
+- `.gitignore` now excludes local `mcp-harness-DESIGN.md` scratch notes.
+
 ## [0.1.0] - 2026-06-27
 
 Initial public release. v0.1 MVP plus the surrounding governance core.
