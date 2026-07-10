@@ -128,3 +128,10 @@ mypy_path = "src"
 ignore_missing_imports = true
 warn_unused_ignores = false
 disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+# `redis` is only imported under TYPE_CHECKING (the `redis` extra isn't part of `dev`), so
+# don't require it -- or its type stubs -- to be installed just to type-check the rest of
+# the package.
+module = "redis.*"
+ignore_missing_imports = true

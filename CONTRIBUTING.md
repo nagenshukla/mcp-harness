@@ -25,6 +25,20 @@ pytest -q         # tests
 Tests should pass both with and without the MCP SDK installed — the core pipeline must never
 hard-depend on `mcp`. The FastMCP integration tests auto-skip when `mcp` is absent.
 
+### Local checks (pre-commit)
+
+To run `ruff` and `mypy` automatically before each commit instead of remembering to run them by
+hand:
+
+```bash
+pip install pre-commit
+pre-commit install
+```
+
+After that, `git commit` runs the same lint/type checks CI enforces; a failing hook aborts the
+commit so you can fix it before it ever reaches a PR. Run `pre-commit run --all-files` to check
+the whole tree on demand.
+
 ## Design principles
 
 - **Decoupled core.** Everything under `mcp_harness.core` and the middleware must work without the
