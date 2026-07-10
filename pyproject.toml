@@ -79,6 +79,10 @@ dev = [
     "types-PyYAML>=6.0",
     "build>=1.2",
     "twine>=5.0",
+    # For RedisQuotaStore tests: an in-memory Redis substitute with Lua/EVAL support,
+    # so CI doesn't need a real Redis server.
+    "fakeredis>=2.20",
+    "lupa>=2.0",
 ]
 
 [project.scripts]
