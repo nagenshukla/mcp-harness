@@ -178,10 +178,11 @@ fifteen poorly.
 ## Compatibility & status
 
 - Python **3.10+**. Wraps the official `mcp` SDK (`FastMCP`) without modifying the wire protocol.
-- **Beta (v0.1).** The `Harness`, auth, `CostTracking`, `Quotas`, observability, `AllowList`, and
-  `AuditLog` APIs are real and tested. Cloud sinks (Azure Monitor, Event Hubs, Kinesis, Kafka),
-  Redis-backed quotas, `SchemaGuard`, and `AzureADAuth` hardening are extension points — base
-  interfaces ship, full wiring is on the roadmap. See [CHANGELOG.md](CHANGELOG.md).
+- **Beta (v0.1).** The `Harness`, auth, `CostTracking`, `Quotas` (including the Redis-backed
+  `RedisQuotaStore` for multi-process deployments), observability, `AllowList`, and `AuditLog`
+  APIs are real and tested. Cloud sinks (Azure Monitor, Event Hubs, Kinesis, Kafka), `SchemaGuard`,
+  and `AzureADAuth` hardening are still extension points — base interfaces ship, full wiring is on
+  the roadmap. See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

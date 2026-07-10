@@ -6,6 +6,18 @@ All notable changes to `mcp-harness` are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **`RedisQuotaStore`** is now a real, working distributed backend for `Quotas` instead of a
+  `NotImplementedError` stub. Rate checks and concurrency slots each run as a single atomic Lua
+  script (`EVAL`), so limits hold correctly across multiple server processes/hosts sharing one
+  Redis instance. Requires `pip install 'mcp-harness[redis]'`.
+- `examples/redis_quota_server.py` — a governed server sharing quotas across simulated workers via
+  `RedisQuotaStore`; `--demo` mode runs against `fakeredis`, no real Redis needed to try it.
+- `.github/dependabot.yml` — weekly dependency updates for `pip` and GitHub Actions.
+- `SECURITY.md` — vulnerability disclosure policy (GitHub private reporting).
+- GitHub issue templates (bug report, feature request) and a pull request template.
+- Python 3.14 added to the CI test matrix.
+
 ### Fixed
 - `RedisQuotaStore._not_implemented()` now returns the `NotImplementedError` instead of raising it
   directly, so callers can `raise self._not_implemented()` as intended instead of the method
@@ -15,10 +27,13 @@ All notable changes to `mcp-harness` are documented here. The format follows
 - `OTELTracing` explicitly declares `self._tracer` typing so the optional-`otel` no-op path type
   checks cleanly.
 - README: documented `Harness.from_fastmcp` and the `wrap`/`init` CLI commands, and cleaned up the
-  `daily-rollup` sample output.
+  `daily-rollup` sample output, and noted `RedisQuotaStore`'s new status under Compatibility & status.
 - Expanded test coverage across audit, auth, CLI, cost tracking, observability, pipeline, policy,
-  quotas, resilience, and sinks.
+  quotas (including the new `RedisQuotaStore`), resilience, and sinks.
 - `.gitignore` now excludes local `mcp-harness-DESIGN.md` scratch notes.
+- CI now caches pip dependencies via `actions/setup-python`'s built-in cache for faster runs.
+- `testing.fixtures.make_principal` / `harness_client` pytest fixtures now declare precise
+  `Protocol`-based return types instead of being implicitly untyped.
 
 ## [0.1.0] - 2026-06-27
 

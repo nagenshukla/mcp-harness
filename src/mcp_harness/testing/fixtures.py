@@ -11,7 +11,7 @@ Available fixtures:
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Protocol
 
 import pytest
 
@@ -26,8 +26,18 @@ def mock_principal() -> MockPrincipal:
     return MockPrincipal(team="test-team")
 
 
+class MakePrincipal(Protocol):
+    def __call__(self, id: str = ..., **kwargs: Any) -> MockPrincipal: ...
+
+
+class MakeHarnessClient(Protocol):
+    def __call__(
+        self, harness: Harness, *, principal: Principal | None = None
+    ) -> HarnessTestClient: ...
+
+
 @pytest.fixture
-def make_principal():
+def make_principal() -> MakePrincipal:
     """Factory fixture for building :class:`MockPrincipal` instances with custom attributes."""
 
     def _make(id: str = "test-user", **kwargs: Any) -> MockPrincipal:
@@ -37,7 +47,7 @@ def make_principal():
 
 
 @pytest.fixture
-def harness_client():
+def harness_client() -> MakeHarnessClient:
     """Factory fixture returning a :class:`HarnessTestClient` for a given harness."""
 
     def _make(harness: Harness, *, principal: Principal | None = None) -> HarnessTestClient:
