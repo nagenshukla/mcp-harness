@@ -11,11 +11,14 @@ import time
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..core.context import NextCall, ToolCallContext
 from ..core.middleware import BaseMiddleware
 from ..errors import QuotaExceeded
+
+if TYPE_CHECKING:
+    import redis
 
 
 @dataclass
@@ -95,31 +98,103 @@ class InMemoryQuotaStore(QuotaStore):
 
 
 class RedisQuotaStore(QuotaStore):
-    """Distributed backend (extension point).
+    """Distributed backend for multi-process / multi-host deployments.
 
-    Requires ``pip install 'mcp-harness[redis]'`` and a configured client. Implementing a correct
-    distributed token bucket (e.g. a small Lua script for atomic refill+consume) is intentionally
-    left to the deploying team; the in-memory store is the supported default for v0.1.
+    Requires ``pip install 'mcp-harness[redis]'`` and a configured ``redis.Redis`` (or
+    compatible) client. Rate checks and concurrency slots are each implemented as a single
+    Lua script (``EVAL``) so the read-modify-write is atomic under concurrent callers,
+    matching :class:`InMemoryQuotaStore`'s semantics but shared across processes.
     """
 
-    def __init__(self, client: Any, *, namespace: str = "mcp-harness:quota") -> None:
+    # KEYS[1] = bucket key. ARGV = capacity, refill_per_sec, now, amount.
+    _RATE_CHECK_SCRIPT = """
+        local capacity = tonumber(ARGV[1])
+        local refill_per_sec = tonumber(ARGV[2])
+        local now = tonumber(ARGV[3])
+        local amount = tonumber(ARGV[4])
+
+        local data = redis.call("HMGET", KEYS[1], "tokens", "updated")
+        local tokens = tonumber(data[1])
+        local updated = tonumber(data[2])
+        if tokens == nil then
+            tokens = capacity
+            updated = now
+        end
+
+        local elapsed = now - updated
+        if elapsed > 0 then
+            tokens = math.min(capacity, tokens + elapsed * refill_per_sec)
+            updated = now
+        end
+
+        local allowed = 0
+        local retry_after = -1
+        if tokens >= amount then
+            tokens = tokens - amount
+            allowed = 1
+        elseif refill_per_sec > 0 then
+            retry_after = (amount - tokens) / refill_per_sec
+        end
+
+        redis.call("HMSET", KEYS[1], "tokens", tostring(tokens), "updated", tostring(updated))
+        redis.call("EXPIRE", KEYS[1], 3600)
+
+        return {allowed, tostring(retry_after)}
+    """
+
+    # KEYS[1] = slot key. ARGV[1] = concurrency limit.
+    _ACQUIRE_SLOT_SCRIPT = """
+        local limit = tonumber(ARGV[1])
+        local current = tonumber(redis.call("GET", KEYS[1])) or 0
+        if current >= limit then
+            return 0
+        end
+        redis.call("INCR", KEYS[1])
+        redis.call("EXPIRE", KEYS[1], 3600)
+        return 1
+    """
+
+    # KEYS[1] = slot key.
+    _RELEASE_SLOT_SCRIPT = """
+        local current = tonumber(redis.call("GET", KEYS[1]))
+        if current == nil or current <= 1 then
+            redis.call("DEL", KEYS[1])
+        else
+            redis.call("DECR", KEYS[1])
+        end
+        return 1
+    """
+
+    def __init__(self, client: redis.Redis, *, namespace: str = "mcp-harness:quota") -> None:
         self.client = client
         self.namespace = namespace
 
-    def _not_implemented(self) -> NotImplementedError:
-        return NotImplementedError(
-            "RedisQuotaStore is an extension point in v0.1. Subclass it and implement "
-            "rate_check / acquire_slot / release_slot against your Redis deployment."
-        )
+    def _key(self, *parts: str) -> str:
+        return ":".join((self.namespace, *parts))
 
     def rate_check(self, key: str, per_minute: int) -> tuple[bool, float | None]:
-        raise self._not_implemented()
+        refill_per_sec = per_minute / 60.0
+        result = self.client.eval(
+            self._RATE_CHECK_SCRIPT,
+            1,
+            self._key("rate", key),
+            per_minute,
+            refill_per_sec,
+            time.time(),
+            1.0,
+        )
+        allowed, retry_raw = result
+        if int(allowed):
+            return True, None
+        retry_after = float(retry_raw)
+        return False, retry_after if retry_after >= 0 else None
 
     def acquire_slot(self, key: str, limit: int) -> bool:
-        raise self._not_implemented()
+        result = self.client.eval(self._ACQUIRE_SLOT_SCRIPT, 1, self._key("slot", key), limit)
+        return bool(int(result))
 
     def release_slot(self, key: str) -> None:
-        raise self._not_implemented()
+        self.client.eval(self._RELEASE_SLOT_SCRIPT, 1, self._key("slot", key))
 
 
 class Quotas(BaseMiddleware):
