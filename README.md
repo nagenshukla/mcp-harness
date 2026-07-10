@@ -162,6 +162,10 @@ async def test_finance_can_search(harness_client):  # fixture auto-registered
   reject calls in real time.
 - [`examples/azure_governed_server.py`](examples/azure_governed_server.py) — the design's
   Azure-centric reference server.
+- [`examples/redis_quota_server.py`](examples/redis_quota_server.py) — quotas shared across
+  multiple server processes/workers via `RedisQuotaStore`. Run `python
+  examples/redis_quota_server.py --demo` to see the limit hold across two simulated workers
+  (uses `fakeredis`, no real Redis needed for the demo).
 
 ## Scope
 
