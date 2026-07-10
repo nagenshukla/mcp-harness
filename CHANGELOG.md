@@ -6,6 +6,8 @@ All notable changes to `mcp-harness` are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-07-10
+
 ### Added
 - **`RedisQuotaStore`** is now a real, working distributed backend for `Quotas` instead of a
   `NotImplementedError` stub. Rate checks and concurrency slots each run as a single atomic Lua
@@ -17,11 +19,16 @@ All notable changes to `mcp-harness` are documented here. The format follows
 - `SECURITY.md` — vulnerability disclosure policy (GitHub private reporting).
 - GitHub issue templates (bug report, feature request) and a pull request template.
 - Python 3.14 added to the CI test matrix.
+- `.pre-commit-config.yaml` (ruff check + mypy) and a "Local checks" section in
+  `CONTRIBUTING.md` explaining `pre-commit install`.
 
 ### Fixed
 - `RedisQuotaStore._not_implemented()` now returns the `NotImplementedError` instead of raising it
   directly, so callers can `raise self._not_implemented()` as intended instead of the method
   raising before it can be returned.
+- `mypy` no longer depends on `redis` (or its stubs) happening to be installed to type-check
+  cleanly — added a `[[tool.mypy.overrides]]` entry for `redis.*` alongside the
+  `TYPE_CHECKING`-only import in `RedisQuotaStore`.
 
 ### Changed
 - `OTELTracing` explicitly declares `self._tracer` typing so the optional-`otel` no-op path type
@@ -64,5 +71,6 @@ Initial public release. v0.1 MVP plus the surrounding governance core.
 - **CLI** — `mcp-harness daily-rollup` to produce per-cost-center spend reports from cost JSONL.
 - Examples: `quickstart_server.py`, `local_governed_server.py`, `azure_governed_server.py`.
 
-[Unreleased]: https://github.com/nagenshukla/mcp-harness/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/nagenshukla/mcp-harness/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/nagenshukla/mcp-harness/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/nagenshukla/mcp-harness/releases/tag/v0.1.0
