@@ -11,6 +11,7 @@ from .cost_tracking import (
 from .quotas import InMemoryQuotaStore, Quotas, QuotaStore, RedisQuotaStore
 from .sinks import (
     CallableSink,
+    HTTPSink,
     JSONLSink,
     NullSink,
     Sink,
@@ -37,6 +38,7 @@ __all__ = [
     "Sink",
     "StdoutSink",
     "JSONLSink",
+    "HTTPSink",
     "CallableSink",
     "NullSink",
     "resolve_sink",
