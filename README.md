@@ -130,16 +130,17 @@ or stack the whole thing.
 | Module | What you get |
 | --- | --- |
 | `mcp_harness.auth` | `APIKeyAuth` (with rotation), `AnonymousAuth`, `ChainedAuth`, experimental `AzureADAuth` (Entra ID JWT) |
-| `mcp_harness.governance` | **`CostTracking`** (tokens → \$ → cost center), `Quotas` (rate / team cap / concurrency), `AuditLog` (async, shape-only) |
+| `mcp_harness.governance` | **`CostTracking`** (tokens → \$ → cost center), `Quotas` (rate / team cap / concurrency, in-memory or distributed via `RedisQuotaStore`), `AuditLog` (async, shape-only, any sink incl. `HTTPSink`) |
 | `mcp_harness.observability` | `StructuredLogging` (JSON + correlation ids), `OTELTracing`, `Metrics` (Prometheus or in-memory) |
-| `mcp_harness.policy` | `AllowList` / `DenyList` (YAML, argument constraints), `PIIRedactor` |
+| `mcp_harness.policy` | `AllowList` / `DenyList` (YAML, argument constraints), `SchemaGuard` (JSON Schema argument validation), `PIIRedactor` |
 | `mcp_harness.resilience` | `CircuitBreaker`, `Retry` decorators for individual tools |
 | `mcp_harness.testing` | `HarnessTestClient`, `MockPrincipal`, pytest fixtures |
-| `mcp-harness` CLI | `daily-rollup` spend reports, `wrap` an existing server, `init` a new one |
+| `mcp-harness` CLI | `daily-rollup` spend reports (table or `--json`), `wrap` an existing server, `init` a new one |
 
 Optional integrations degrade gracefully: `OTELTracing` is a no-op (warned once) without the
 `otel` extra; `Metrics` falls back to an in-memory backend without `prometheus-client`; cost token
-counting uses a heuristic without `tiktoken`.
+counting uses a heuristic without `tiktoken`; `RedisQuotaStore` and `SchemaGuard` raise a clear
+`HarnessError` pointing at the right extra (`[redis]` / `[schema]`) if used without it installed.
 
 ## Testing your server
 
@@ -171,6 +172,28 @@ async def test_finance_can_search(harness_client):  # fixture auto-registered
   a webhook via `HTTPSink`. Run `python examples/schema_guarded_webhook_server.py --demo` to see
   a valid call flow through to a real local HTTP collector while invalid ones are rejected before
   the tool ever runs.
+
+## Troubleshooting
+
+**`HarnessError: ... requires ... Install it with: pip install 'mcp-harness[extra]'`** — an
+optional integration (`RedisQuotaStore`, `SchemaGuard`, `AzureADAuth`, `harness.run()` itself)
+needs its extra installed. The error names the exact extra; install it and re-run.
+
+**`mcp-harness` command not found right after `pip install mcp-harness`** — pip warns about this
+at install time (`The script mcp-harness.exe is installed in ... which is not on PATH`) but it's
+easy to miss in a long install log. Either add that Scripts directory to your `PATH`, or run the
+CLI as a module instead: `python -m mcp_harness.cli daily-rollup ...`.
+
+**Corrupted / unparseable stdio traffic when using `StdoutSink`** — if your server uses the
+`stdio` MCP transport (the default), `sys.stdout` *is* the protocol channel. Route sinks to
+`sys.stderr` (`StdoutSink(stream=sys.stderr)`), a file (`JSONLSink`), or a webhook (`HTTPSink`)
+instead of the default stdout sink.
+
+**A tool call fails with `PolicyDenied` / `QuotaExceeded` / `AuthenticationError` instead of your
+tool's own exceptions** — that's expected: governance middleware rejects a call *before* your
+tool runs by raising one of these (all subclasses of `HarnessError`). Under the `mcp` SDK these
+propagate to the client as a normal tool error; in tests, assert on them directly with
+`pytest.raises(...)`.
 
 ## Scope
 
