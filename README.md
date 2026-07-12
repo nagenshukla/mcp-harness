@@ -166,6 +166,11 @@ async def test_finance_can_search(harness_client):  # fixture auto-registered
   multiple server processes/workers via `RedisQuotaStore`. Run `python
   examples/redis_quota_server.py --demo` to see the limit hold across two simulated workers
   (uses `fakeredis`, no real Redis needed for the demo).
+- [`examples/schema_guarded_webhook_server.py`](examples/schema_guarded_webhook_server.py) —
+  `SchemaGuard` validating tool arguments against a JSON Schema, with audit records delivered to
+  a webhook via `HTTPSink`. Run `python examples/schema_guarded_webhook_server.py --demo` to see
+  a valid call flow through to a real local HTTP collector while invalid ones are rejected before
+  the tool ever runs.
 
 ## Scope
 
