@@ -54,6 +54,8 @@ metrics = ["prometheus-client>=0.19"]
 tokens = ["tiktoken>=0.5"]
 # Distributed quota / rate-limit backend.
 redis = ["redis>=5.0"]
+# JSON Schema validation for SchemaGuard.
+schema = ["jsonschema>=4.0"]
 # JWT validation for AzureADAuth / OAuthAuth.
 auth = ["PyJWT>=2.8", "cryptography>=41"]
 # First-class Azure sinks (experimental).
@@ -83,6 +85,8 @@ dev = [
     # so CI doesn't need a real Redis server.
     "fakeredis>=2.20",
     "lupa>=2.0",
+    # For SchemaGuard tests.
+    "jsonschema>=4.0",
 ]
 
 [project.scripts]
