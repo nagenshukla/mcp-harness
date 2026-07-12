@@ -6,6 +6,28 @@ All notable changes to `mcp-harness` are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-07-12
+
+### Added
+- **`HTTPSink`** — POSTs each cost/audit record as JSON to a webhook URL via
+  `urllib.request` (no new dependency). Wired into `resolve_sink()` so `"http://..."` /
+  `"https://..."` sink strings work like the existing `"jsonl://"` shorthand.
+- **`SchemaGuard`** — new policy middleware validating tool call arguments against a JSON
+  Schema (required fields, types, ranges, patterns, ...), complementing `AllowList`'s
+  per-argument allow-lists. Requires `pip install 'mcp-harness[schema]'`.
+- `examples/schema_guarded_webhook_server.py` — `SchemaGuard` + `HTTPSink` together;
+  `--demo` mode runs against a real local HTTP collector.
+- `daily-rollup --json` now includes a `_total` aggregate key alongside the per-group
+  breakdown, so scripted consumers don't have to sum it themselves.
+- `.github/CODEOWNERS`.
+- README "Troubleshooting" section (missing-extra errors, `mcp-harness` not on `PATH`,
+  stdio + `StdoutSink` corruption, why governance rejections raise `PolicyDenied` /
+  `QuotaExceeded` / `AuthenticationError`).
+
+### Changed
+- README modules table and Compatibility notes mention `RedisQuotaStore`, `HTTPSink`,
+  `SchemaGuard`, and `daily-rollup --json`.
+
 ## [0.2.0] - 2026-07-10
 
 ### Added
@@ -71,6 +93,7 @@ Initial public release. v0.1 MVP plus the surrounding governance core.
 - **CLI** — `mcp-harness daily-rollup` to produce per-cost-center spend reports from cost JSONL.
 - Examples: `quickstart_server.py`, `local_governed_server.py`, `azure_governed_server.py`.
 
-[Unreleased]: https://github.com/nagenshukla/mcp-harness/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/nagenshukla/mcp-harness/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/nagenshukla/mcp-harness/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/nagenshukla/mcp-harness/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/nagenshukla/mcp-harness/releases/tag/v0.1.0
