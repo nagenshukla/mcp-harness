@@ -93,19 +93,30 @@ def _print_table(buckets: dict[str, _Bucket], group_by: str, out: TextIO) -> Non
     )
 
 
+def _bucket_to_dict(bucket: _Bucket) -> dict[str, Any]:
+    return {
+        "calls": bucket.calls,
+        "input_tokens": bucket.input_tokens,
+        "output_tokens": bucket.output_tokens,
+        "cost_usd": round(bucket.cost_usd, 6),
+        "tools": sorted(bucket.tools),
+    }
+
+
 def _daily_rollup(args: argparse.Namespace) -> int:
     buckets = _rollup(_read_records(args.path), args.group_by, args.date)
     if args.json:
-        payload = {
-            key: {
-                "calls": b.calls,
-                "input_tokens": b.input_tokens,
-                "output_tokens": b.output_tokens,
-                "cost_usd": round(b.cost_usd, 6),
-                "tools": sorted(b.tools),
-            }
-            for key, b in buckets.items()
-        }
+        total = _Bucket()
+        for b in buckets.values():
+            total.calls += b.calls
+            total.input_tokens += b.input_tokens
+            total.output_tokens += b.output_tokens
+            total.cost_usd += b.cost_usd
+            total.tools |= b.tools
+        payload: dict[str, Any] = {key: _bucket_to_dict(b) for key, b in buckets.items()}
+        # Leading underscore keeps it from colliding with a real group-by key (e.g. a
+        # cost_center literally named "_total") while still sorting last in most viewers.
+        payload["_total"] = _bucket_to_dict(total)
         json.dump(payload, sys.stdout, indent=2, default=str)
         sys.stdout.write("\n")
     else:

@@ -45,6 +45,28 @@ def test_daily_rollup_json_grouped_by_team(tmp_path, capsys):
     assert data["platform"]["calls"] == 1
 
 
+def test_daily_rollup_json_includes_total_aggregate(tmp_path, capsys):
+    path = _write_jsonl(tmp_path)
+    rc = main(["daily-rollup", str(path), "--group-by", "team", "--json"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    data = json.loads(out)
+
+    assert "_total" in data
+    total = data["_total"]
+    assert total["calls"] == data["finance"]["calls"] + data["platform"]["calls"]
+    assert round(total["cost_usd"], 2) == round(
+        data["finance"]["cost_usd"] + data["platform"]["cost_usd"], 2
+    )
+    assert total["input_tokens"] == (
+        data["finance"]["input_tokens"] + data["platform"]["input_tokens"]
+    )
+    assert total["output_tokens"] == (
+        data["finance"]["output_tokens"] + data["platform"]["output_tokens"]
+    )
+    assert set(total["tools"]) == set(data["finance"]["tools"]) | set(data["platform"]["tools"])
+
+
 def test_daily_rollup_skips_blank_and_malformed_lines(tmp_path, capsys):
     path = tmp_path / "costs.jsonl"
     path.write_text(
