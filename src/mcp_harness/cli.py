@@ -1,14 +1,20 @@
 """``mcp-harness`` command-line interface.
 
-Currently exposes ``daily-rollup``: aggregate a cost JSONL file (as produced by
-:class:`~mcp_harness.governance.cost_tracking.CostTracking`) into a per-group spend report —
-the report Finance asks for.
+* ``daily-rollup`` — aggregate a cost JSONL file (as produced by
+  :class:`~mcp_harness.governance.cost_tracking.CostTracking`) into a per-group spend report:
+  the report Finance asks for.
+* ``init`` — scaffold a new governed server.
+* ``wrap`` — generate a governed wrapper for an existing FastMCP server.
+* ``doctor`` — report the installed version and which optional extras are available.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
+import importlib.util
 import json
+import platform
 import re
 import sys
 from collections import defaultdict
@@ -278,6 +284,56 @@ def _wrap(args: argparse.Namespace) -> int:
     return 0
 
 
+#: (extra, import name, distribution name, what installing it unlocks).
+_EXTRAS: tuple[tuple[str, str, str, str], ...] = (
+    ("server", "mcp", "mcp", "serving tools over MCP (harness.run())"),
+    ("otel", "opentelemetry", "opentelemetry-api", "OTELTracing span export"),
+    ("metrics", "prometheus_client", "prometheus-client", "Prometheus metrics backend"),
+    ("tokens", "tiktoken", "tiktoken", "exact token counting (else a chars/4 heuristic)"),
+    ("redis", "redis", "redis", "RedisQuotaStore: quotas shared across processes"),
+    ("schema", "jsonschema", "jsonschema", "SchemaGuard argument validation"),
+    ("auth", "jwt", "PyJWT", "AzureADAuth JWT validation"),
+)
+
+
+def _installed_version(import_name: str, dist_name: str) -> str | None:
+    """Return the installed version of an optional dependency, or None if it's absent."""
+    try:
+        if importlib.util.find_spec(import_name) is None:
+            return None
+    except (ImportError, ValueError):
+        return None
+    try:
+        return importlib.metadata.version(dist_name)
+    except importlib.metadata.PackageNotFoundError:
+        return "installed"
+
+
+def _doctor(args: argparse.Namespace) -> int:
+    """Report the environment: version, interpreter, and which extras are installed."""
+    print(f"mcp-harness {__version__}")
+    print(f"python      {platform.python_version()} ({sys.executable})")
+    print()
+
+    width = max(len(extra) for extra, _, _, _ in _EXTRAS)
+    missing: list[str] = []
+    for extra, import_name, dist_name, unlocks in _EXTRAS:
+        version = _installed_version(import_name, dist_name)
+        if version is None:
+            missing.append(extra)
+            print(f"  [ ] {extra:<{width}}  -- {unlocks}")
+        else:
+            print(f"  [x] {extra:<{width}}  {dist_name} {version}")
+
+    print()
+    if missing:
+        print("Missing extras are optional; each degrades gracefully. Install with:")
+        print(f"  pip install 'mcp-harness[{','.join(missing)}]'")
+    else:
+        print("All optional extras are installed.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="mcp-harness", description=__doc__)
     parser.add_argument("--version", action="version", version=f"mcp-harness {__version__}")
@@ -315,6 +371,12 @@ def build_parser() -> argparse.ArgumentParser:
     wrap.add_argument("--out", default=None, help="Output path (default: governed_<stem>.py).")
     wrap.add_argument("--force", action="store_true", help="Overwrite if the output exists.")
     wrap.set_defaults(func=_wrap)
+
+    doctor = sub.add_parser(
+        "doctor",
+        help="Report the installed version and which optional extras are available.",
+    )
+    doctor.set_defaults(func=_doctor)
     return parser
 
 

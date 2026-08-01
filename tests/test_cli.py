@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from mcp_harness import __version__, cli
 from mcp_harness.cli import main
 
 _RECORDS = [
@@ -114,3 +115,44 @@ def test_daily_rollup_date_filter(tmp_path, capsys):
     # The 2026-06-26 record is excluded -> finance is 0.5 + 1.0.
     assert round(data["finance"]["cost_usd"], 2) == 1.5
     assert data["finance"]["calls"] == 2
+
+
+def test_doctor_reports_version_and_extras(capsys):
+    rc = main(["doctor"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert f"mcp-harness {__version__}" in out
+    assert "python" in out
+    # Every extra is listed, installed or not, with what it unlocks.
+    for extra in ("server", "otel", "metrics", "tokens", "redis", "schema", "auth"):
+        assert extra in out
+
+
+def test_doctor_marks_a_missing_extra_and_suggests_the_install(monkeypatch, capsys):
+    real_find_spec = cli.importlib.util.find_spec
+
+    def fake_find_spec(name, *args, **kwargs):
+        if name == "tiktoken":
+            return None
+        return real_find_spec(name, *args, **kwargs)
+
+    monkeypatch.setattr(cli.importlib.util, "find_spec", fake_find_spec)
+    rc = main(["doctor"])
+    out = capsys.readouterr().out
+
+    assert rc == 0
+    assert "[ ] tokens" in out
+    assert "mcp-harness[" in out and "tokens" in out
+
+
+def test_doctor_handles_an_extra_present_without_distribution_metadata(monkeypatch, capsys):
+    def fake_version(dist_name):
+        raise cli.importlib.metadata.PackageNotFoundError(dist_name)
+
+    monkeypatch.setattr(cli.importlib.metadata, "version", fake_version)
+    rc = main(["doctor"])
+    out = capsys.readouterr().out
+
+    assert rc == 0
+    # A module importable from source (no dist-info) still reads as present, not missing.
+    assert "installed" in out
