@@ -7,6 +7,7 @@ import pytest
 from mcp_harness import Harness
 from mcp_harness.governance import CostTracking, PricingModel, TokenCounter
 from mcp_harness.governance.cost_tracking import ModelPrice, make_cost_center_resolver
+from mcp_harness.governance.sinks import Sink
 from mcp_harness.testing import HarnessTestClient, MockPrincipal
 
 
@@ -132,3 +133,39 @@ async def test_cost_record_on_error_has_no_output_tokens(list_sink):
     assert rec["status"] == "error"
     assert rec["output_tokens"] == 0
     assert rec["input_tokens"] > 0
+
+
+async def test_failing_cost_sink_warns_but_does_not_fail_the_call():
+    class BrokenSink(Sink):
+        async def emit(self, record):
+            raise ConnectionError("collector unreachable")
+
+    h = Harness(name="t", middleware=[CostTracking(sink=BrokenSink())])
+
+    @h.tool()
+    async def search(q: str) -> dict:
+        return {"hits": [1]}
+
+    client = HarnessTestClient(h, principal=MockPrincipal("svc-a", team="finance"))
+    with pytest.warns(RuntimeWarning, match="cost sink failed"):
+        result = await client.call("search", {"q": "acme"})
+
+    # The tool ran and its result still reaches the caller.
+    assert result == {"hits": [1]}
+
+
+async def test_failing_cost_sink_does_not_mask_the_tools_own_error():
+    class BrokenSink(Sink):
+        async def emit(self, record):
+            raise ConnectionError("collector unreachable")
+
+    h = Harness(name="t", middleware=[CostTracking(sink=BrokenSink())])
+
+    @h.tool()
+    async def boom(q: str) -> dict:
+        raise RuntimeError("tool failed")
+
+    client = HarnessTestClient(h, principal=MockPrincipal("svc-a"))
+    with pytest.warns(RuntimeWarning, match="cost sink failed"):
+        with pytest.raises(RuntimeError, match="tool failed"):
+            await client.call("boom", {"q": "x"})

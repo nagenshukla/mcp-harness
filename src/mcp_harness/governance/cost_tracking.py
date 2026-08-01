@@ -13,6 +13,7 @@ from a tool's output depends on the agent harness and is left to a future estima
 from __future__ import annotations
 
 import json
+import warnings
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -185,7 +186,8 @@ class CostTracking(RecordingMiddleware):
 
     Args:
         sink: Where to emit :class:`CostRecord`\\ s. A :class:`Sink`, a callable taking the record
-            dict, a ``"jsonl://path"`` URI, or ``None`` (stdout).
+            dict, a ``"jsonl://path"`` URI, or ``None`` (stdout). A failing sink warns and drops
+            the record rather than failing the tool call.
         pricing: A :class:`PricingModel`. Defaults to illustrative rates.
         token_counter: A :class:`TokenCounter`. Defaults to the heuristic counter.
         cost_center_resolver: Callable / ``{team: cc}`` mapping / YAML path / ``None``.
@@ -240,7 +242,16 @@ class CostTracking(RecordingMiddleware):
             status=ctx.status.value,
             duration_ms=round(ctx.duration_ms, 3),
         )
-        await self.sink.emit(record)
+        try:
+            await self.sink.emit(record)
+        except Exception as exc:  # noqa: BLE001 - attribution must not break the call
+            # A dead webhook or a full disk is a bookkeeping problem, not a reason to fail a
+            # tool call that already succeeded. Matches AuditLog's sink-failure handling.
+            warnings.warn(
+                f"cost sink failed, dropping record for '{ctx.tool}': {exc}",
+                RuntimeWarning,
+                stacklevel=2,
+            )
 
 
 __all__ = [
