@@ -89,6 +89,22 @@ def test_daily_rollup_no_matches_prints_message(tmp_path, capsys):
     assert "No cost records matched." in out
 
 
+def test_daily_rollup_missing_file_reports_error_not_traceback(tmp_path, capsys):
+    rc = main(["daily-rollup", str(tmp_path / "nope.jsonl")])
+    captured = capsys.readouterr()
+    assert rc == 2
+    assert "no such cost file" in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.out == ""
+
+
+def test_daily_rollup_directory_path_reports_error(tmp_path, capsys):
+    rc = main(["daily-rollup", str(tmp_path)])
+    captured = capsys.readouterr()
+    assert rc == 2
+    assert "error:" in captured.err
+
+
 def test_daily_rollup_date_filter(tmp_path, capsys):
     path = _write_jsonl(tmp_path)
     rc = main(["daily-rollup", str(path), "--group-by", "team", "--date", "2026-06-27", "--json"])

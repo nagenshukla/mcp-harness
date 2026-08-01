@@ -20,6 +20,10 @@ from typing import Any, TextIO
 from . import __version__
 
 
+class CLIError(Exception):
+    """A user-facing CLI failure: reported as a one-line message, never a traceback."""
+
+
 @dataclass
 class _Bucket:
     calls: int = 0
@@ -38,7 +42,7 @@ class _Bucket:
 
 
 def _read_records(path: str) -> Iterator[dict[str, Any]]:
-    stream: TextIO = sys.stdin if path == "-" else open(path, encoding="utf-8")
+    stream: TextIO = sys.stdin if path == "-" else _open_records(path)
     try:
         for line_no, line in enumerate(stream, start=1):
             line = line.strip()
@@ -51,6 +55,22 @@ def _read_records(path: str) -> Iterator[dict[str, Any]]:
     finally:
         if stream is not sys.stdin:
             stream.close()
+
+
+def _open_records(path: str) -> TextIO:
+    """Open a cost file, turning filesystem errors into a friendly :class:`CLIError`."""
+    try:
+        return open(path, encoding="utf-8")
+    except FileNotFoundError:
+        raise CLIError(
+            f"no such cost file: {path}\n"
+            "Cost records are written by the CostTracking middleware "
+            "(e.g. sink='jsonl://costs.jsonl'). Pass '-' to read from stdin."
+        ) from None
+    except IsADirectoryError:
+        raise CLIError(f"{path} is a directory, not a cost JSONL file") from None
+    except OSError as exc:
+        raise CLIError(f"could not read {path}: {exc.strerror or exc}") from None
 
 
 def _rollup(
@@ -301,7 +321,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except CLIError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":  # pragma: no cover
