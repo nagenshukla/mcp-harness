@@ -104,20 +104,31 @@ class AllowList(BaseMiddleware):
 
     async def __call__(self, ctx: ToolCallContext, call_next: NextCall) -> Any:
         subject_tool_matched = False
+        blocked_args: list[str] = []
         for rule in self.rules:
             if rule.subject_matches(ctx.principal) and rule.tool_matches(ctx.tool):
                 subject_tool_matched = True
-                ok, _bad = rule.check_args(ctx.arguments)
+                ok, blocked = rule.check_args(ctx.arguments)
                 if ok:
                     return await call_next(ctx)
+                if blocked is not None and blocked not in blocked_args:
+                    blocked_args.append(blocked)
         if self.default_allow:
             return await call_next(ctx)
-        reason = (
-            "argument constraints not satisfied"
-            if subject_tool_matched
-            else f"principal '{ctx.principal.id}' is not permitted"
-        )
-        raise PolicyDenied(ctx.tool, reason)
+        raise PolicyDenied(ctx.tool, self._denial_reason(ctx, subject_tool_matched, blocked_args))
+
+    @staticmethod
+    def _denial_reason(
+        ctx: ToolCallContext, subject_tool_matched: bool, blocked_args: Sequence[str]
+    ) -> str:
+        """Explain *which* check failed. Names arguments only -- never their values."""
+        if not subject_tool_matched:
+            return f"principal '{ctx.principal.id}' is not permitted"
+        if not blocked_args:
+            return "argument constraints not satisfied"
+        named = ", ".join(f"'{a}'" for a in blocked_args)
+        plural = "s" if len(blocked_args) > 1 else ""
+        return f"argument constraint{plural} not satisfied for {named}"
 
 
 class DenyList(BaseMiddleware):
