@@ -20,7 +20,7 @@ import inspect
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from ..errors import HarnessError, MCPNotInstalled
+from ..errors import HarnessError, MCPNotInstalled, ToolNotFound
 from .context import CallStatus, NextCall, ToolCallContext, ToolSpec
 from .middleware import Middleware, Pipeline
 from .principal import Principal
@@ -180,7 +180,7 @@ class Harness:
         """
         spec = self._tools.get(tool_name)
         if spec is None:
-            raise KeyError(f"No tool registered named '{tool_name}'")
+            raise ToolNotFound(tool_name, self._tools)
 
         ctx = ToolCallContext(
             tool=tool_name,

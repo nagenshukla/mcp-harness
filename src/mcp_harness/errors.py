@@ -8,6 +8,8 @@ propagate naturally across the wire without any special handling.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 
 class HarnessError(Exception):
     """Base class for every error raised by mcp-harness."""
@@ -21,6 +23,29 @@ class MCPNotInstalled(HarnessError):
             f"{what} requires the official MCP SDK, which is not installed. "
             "Install it with:  pip install 'mcp-harness[server]'   (or  pip install mcp)."
         )
+
+
+class ToolNotFound(HarnessError, KeyError):
+    """No tool with the requested name is registered on the harness.
+
+    Subclasses :class:`KeyError` as well as :class:`HarnessError` so existing
+    ``except KeyError`` handlers keep working, while ``except HarnessError`` now also
+    catches it.
+    """
+
+    def __init__(self, tool: str, available: Sequence[str] = ()) -> None:
+        self.tool = tool
+        self.available = list(available)
+        message = f"No tool registered named '{tool}'"
+        if self.available:
+            message += f". Registered tools: {', '.join(sorted(self.available))}"
+        else:
+            message += ". No tools are registered on this harness."
+        super().__init__(message)
+
+    def __str__(self) -> str:
+        # KeyError.__str__ would repr() the message, wrapping it in quotes.
+        return self.args[0] if self.args else ""
 
 
 class AuthenticationError(HarnessError):
@@ -64,6 +89,7 @@ class CircuitOpen(HarnessError):
 __all__ = [
     "HarnessError",
     "MCPNotInstalled",
+    "ToolNotFound",
     "AuthenticationError",
     "AuthorizationError",
     "PolicyDenied",
