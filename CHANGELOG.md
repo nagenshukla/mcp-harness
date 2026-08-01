@@ -6,6 +6,46 @@ All notable changes to `mcp-harness` are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-08-01
+
+### Added
+- **`Harness.aclose()`** and async-context-manager support (`async with Harness(...)`) — closes
+  every middleware that defines `aclose()`, draining `AuditLog`'s background queue and closing
+  sinks so buffered records aren't lost at shutdown. A layer that fails to close warns and no
+  longer prevents the rest from closing.
+- **`mcp-harness doctor`** — reports the installed version, the interpreter running it, and each
+  optional extra with an `[x]`/`[ ]` marker (installed distribution + version, or what it
+  unlocks), plus the `pip install 'mcp-harness[...]'` line for anything missing.
+- **`ToolNotFound`** — dispatching an unknown tool now raises a typed error listing the
+  registered tools instead of a bare `KeyError`. It subclasses both `HarnessError` and
+  `KeyError`, so existing `except KeyError` handlers are unaffected.
+- `HTTPSink` retries transient delivery failures (connection errors, timeouts, `429`, `5xx`) with
+  exponential backoff — `retries=2`, `backoff=0.5` by default, both configurable. Other `4xx`
+  responses still raise immediately.
+- `InMemoryQuotaStore(idle_ttl=..., sweep_every=...)` and a public `sweep()`.
+
+### Fixed
+- A failing cost sink no longer fails the tool call. `CostTracking` awaited `sink.emit()`
+  unguarded, so an unreachable webhook or a full disk turned an already-successful call into an
+  error; it now warns and drops the record, matching `AuditLog`. A sink failure also can't mask
+  the tool's own exception.
+- `Metrics`' in-memory backend (the default without `prometheus-client`) kept every observed
+  duration in a list, growing by a float per call for the life of the process. Durations are now
+  accumulated as a running count and sum — what the histogram exposition needs — so memory is
+  bounded by label cardinality. `snapshot()`'s output shape is unchanged.
+- `InMemoryQuotaStore` accumulated a token bucket per rate-limit key forever, so servers seeing
+  many distinct principals (per-user JWT subjects, rotating service identities) grew steadily.
+  Idle, fully-refilled buckets — indistinguishable from freshly created ones, so dropping them
+  changes no decision — are now swept periodically.
+- `mcp-harness daily-rollup` on a missing or unreadable file printed a `FileNotFoundError`
+  traceback; it now reports a one-line `error: ...` on stderr and exits 2.
+
+### Changed
+- `AllowList` denials name the argument(s) whose constraints failed instead of a flat "argument
+  constraints not satisfied". Names only — rejected values are never echoed into the error.
+- README: modules table lists `doctor`, new "Shutting down cleanly" section, `doctor` sample
+  output under optional integrations, and a Troubleshooting entry for extras that look inactive.
+
 ## [0.3.0] - 2026-07-12
 
 ### Added
@@ -93,7 +133,8 @@ Initial public release. v0.1 MVP plus the surrounding governance core.
 - **CLI** — `mcp-harness daily-rollup` to produce per-cost-center spend reports from cost JSONL.
 - Examples: `quickstart_server.py`, `local_governed_server.py`, `azure_governed_server.py`.
 
-[Unreleased]: https://github.com/nagenshukla/mcp-harness/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/nagenshukla/mcp-harness/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/nagenshukla/mcp-harness/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/nagenshukla/mcp-harness/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/nagenshukla/mcp-harness/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/nagenshukla/mcp-harness/releases/tag/v0.1.0
