@@ -36,6 +36,17 @@ class _TokenBucket:
             self.tokens = min(self.capacity, self.tokens + elapsed * self.refill_per_sec)
             self.updated = now
 
+    def is_idle(self, now: float, idle_ttl: float) -> bool:
+        """True if this bucket can be dropped without changing any future decision.
+
+        A bucket that has been untouched long enough to refill to capacity is
+        indistinguishable from a freshly created one, so forgetting it is free.
+        """
+        if self.refill_per_sec <= 0:
+            return False
+        elapsed = now - self.updated
+        return elapsed >= idle_ttl and elapsed >= self.capacity / self.refill_per_sec
+
     def try_consume(self, amount: float = 1.0) -> tuple[bool, float | None]:
         now = time.monotonic()
         self._refill(now)
@@ -64,13 +75,39 @@ class QuotaStore(ABC):
 
 
 class InMemoryQuotaStore(QuotaStore):
-    """Single-process backend. Operations are atomic on the asyncio event loop (no awaits)."""
+    """Single-process backend. Operations are atomic on the asyncio event loop (no awaits).
 
-    def __init__(self) -> None:
+    One token bucket is kept per rate-limit key. Since keys are usually principal ids, a
+    long-lived server that sees many distinct callers (per-user JWT subjects, rotating service
+    identities) would otherwise accumulate a bucket per caller forever, so fully-refilled idle
+    buckets are swept periodically. Dropping one is not a behaviour change: a bucket that has
+    been idle long enough to refill to capacity is identical to a newly created one.
+
+    Args:
+        idle_ttl: Minimum idle seconds before a refilled bucket may be swept.
+        sweep_every: Sweep after this many rate checks (amortised; keeps the hot path O(1)).
+    """
+
+    def __init__(self, *, idle_ttl: float = 300.0, sweep_every: int = 1_000) -> None:
         self._buckets: dict[str, _TokenBucket] = {}
         self._slots: dict[str, int] = {}
+        self.idle_ttl = idle_ttl
+        self.sweep_every = max(1, sweep_every)
+        self._since_sweep = 0
+
+    def sweep(self, now: float | None = None) -> int:
+        """Drop idle, fully-refilled buckets. Returns how many were removed."""
+        current = time.monotonic() if now is None else now
+        stale = [k for k, b in self._buckets.items() if b.is_idle(current, self.idle_ttl)]
+        for key in stale:
+            del self._buckets[key]
+        return len(stale)
 
     def rate_check(self, key: str, per_minute: int) -> tuple[bool, float | None]:
+        self._since_sweep += 1
+        if self._since_sweep >= self.sweep_every:
+            self._since_sweep = 0
+            self.sweep()
         bucket = self._buckets.get(key)
         if bucket is None:
             bucket = _TokenBucket(
