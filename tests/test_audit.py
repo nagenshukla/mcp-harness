@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import warnings
 
+import pytest
+
 from mcp_harness import Harness
+from mcp_harness.core.middleware import BaseMiddleware
 from mcp_harness.governance import AuditLog
-from mcp_harness.governance.sinks import Sink
+from mcp_harness.governance.sinks import NullSink, Sink
 from mcp_harness.testing import HarnessTestClient, MockPrincipal
 
 
@@ -133,4 +136,70 @@ async def test_audit_aclose_drains_and_stops_worker(list_sink):
     await audit.aclose()
 
     assert len(sink.records) == 1
+    assert audit._worker is None
+
+
+async def test_harness_aclose_drains_audit_and_closes_sinks():
+    class ClosingSink(Sink):
+        def __init__(self) -> None:
+            self.records: list[dict] = []
+            self.closed = False
+
+        async def emit(self, record) -> None:
+            self.records.append(record.to_dict())
+
+        async def aclose(self) -> None:
+            self.closed = True
+
+    sink = ClosingSink()
+    audit = AuditLog(sink=sink)
+    h = Harness(name="t", middleware=[audit])
+
+    @h.tool()
+    async def ping() -> str:
+        return "pong"
+
+    client = HarnessTestClient(h, principal=MockPrincipal("svc-a"))
+    await client.call("ping", {})
+
+    # aclose() drains the background queue without the caller knowing about AuditLog.
+    await h.aclose()
+    assert [r["tool"] for r in sink.records] == ["ping"]
+    assert sink.closed is True
+
+
+async def test_harness_async_context_manager_closes_pipeline():
+    audit = AuditLog(sink=NullSink())
+    async with Harness(name="t", middleware=[audit]) as h:
+
+        @h.tool()
+        async def ping() -> str:
+            return "pong"
+
+        await HarnessTestClient(h, principal=MockPrincipal("svc-a")).call("ping", {})
+
+    assert audit._worker is None
+
+
+async def test_harness_aclose_warns_and_continues_past_a_failing_layer():
+    class BadMiddleware(BaseMiddleware):
+        name = "bad"
+
+        async def aclose(self) -> None:
+            raise RuntimeError("close failed")
+
+    audit = AuditLog(sink=NullSink())
+    h = Harness(name="t", middleware=[BadMiddleware(), audit])
+
+    @h.tool()
+    async def ping() -> str:
+        return "pong"
+
+    await HarnessTestClient(h, principal=MockPrincipal("svc-a")).call("ping", {})
+    assert audit._worker is not None  # the background worker is running
+
+    with pytest.warns(RuntimeWarning, match="error closing middleware 'bad'"):
+        await h.aclose()
+
+    # The layer after the failing one still got closed.
     assert audit._worker is None
