@@ -34,10 +34,18 @@ class _MetricsBackend:
 
 
 class _InMemoryBackend(_MetricsBackend):
+    """Fallback backend. Aggregates as it goes, so memory is bounded by label cardinality.
+
+    Durations are accumulated as a running count and sum -- the two values Prometheus'
+    histogram exposition actually needs -- rather than retained per observation, so a
+    long-running server without ``prometheus_client`` does not grow a float per tool call.
+    """
+
     def __init__(self) -> None:
         self.calls: dict[tuple[str, str, str], int] = defaultdict(int)
         self.errors: dict[tuple[str, str], int] = defaultdict(int)
-        self.durations: dict[str, list[float]] = defaultdict(list)
+        self.duration_count: dict[str, int] = defaultdict(int)
+        self.duration_sum: dict[str, float] = defaultdict(float)
 
     def inc_calls(self, tool: str, team: str, status: str) -> None:
         self.calls[(tool, team, status)] += 1
@@ -46,14 +54,15 @@ class _InMemoryBackend(_MetricsBackend):
         self.errors[(tool, team)] += 1
 
     def observe_duration(self, tool: str, seconds: float) -> None:
-        self.durations[tool].append(seconds)
+        self.duration_count[tool] += 1
+        self.duration_sum[tool] += seconds
 
     def snapshot(self) -> dict[str, Any]:
         return {
             "tool_calls_total": {",".join(k): v for k, v in self.calls.items()},
             "tool_call_errors_total": {",".join(k): v for k, v in self.errors.items()},
-            "tool_call_duration_seconds_count": {k: len(v) for k, v in self.durations.items()},
-            "tool_call_duration_seconds_sum": {k: sum(v) for k, v in self.durations.items()},
+            "tool_call_duration_seconds_count": dict(self.duration_count),
+            "tool_call_duration_seconds_sum": dict(self.duration_sum),
         }
 
 
