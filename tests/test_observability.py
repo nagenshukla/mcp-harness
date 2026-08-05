@@ -7,8 +7,11 @@ import json
 import logging
 import sys
 
+import pytest
+
 from mcp_harness import Harness
 from mcp_harness.observability import JSONFormatter, Metrics, StructuredLogging, get_json_logger
+from mcp_harness.observability.metrics import _InMemoryBackend
 from mcp_harness.testing import HarnessTestClient, MockPrincipal
 
 
@@ -149,3 +152,20 @@ def test_metrics_registry_none_without_prometheus():
     metrics = Metrics()
     if not metrics.prometheus_available:
         assert metrics.registry is None
+
+
+def test_in_memory_metrics_backend_does_not_retain_a_value_per_observation():
+    backend = _InMemoryBackend()
+    for i in range(1000):
+        backend.observe_duration("ping", 0.001 * i)
+
+    # Aggregated on the way in: two entries for the tool, not 1000 floats.
+    assert backend.duration_count == {"ping": 1000}
+    assert backend.duration_sum["ping"] == pytest.approx(sum(0.001 * i for i in range(1000)))
+    assert not hasattr(backend, "durations")
+
+    snap = backend.snapshot()
+    assert snap["tool_call_duration_seconds_count"]["ping"] == 1000
+    assert snap["tool_call_duration_seconds_sum"]["ping"] == pytest.approx(
+        backend.duration_sum["ping"]
+    )

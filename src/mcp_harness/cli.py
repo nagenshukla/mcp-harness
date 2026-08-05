@@ -1,14 +1,20 @@
 """``mcp-harness`` command-line interface.
 
-Currently exposes ``daily-rollup``: aggregate a cost JSONL file (as produced by
-:class:`~mcp_harness.governance.cost_tracking.CostTracking`) into a per-group spend report —
-the report Finance asks for.
+* ``daily-rollup`` — aggregate a cost JSONL file (as produced by
+  :class:`~mcp_harness.governance.cost_tracking.CostTracking`) into a per-group spend report:
+  the report Finance asks for.
+* ``init`` — scaffold a new governed server.
+* ``wrap`` — generate a governed wrapper for an existing FastMCP server.
+* ``doctor`` — report the installed version and which optional extras are available.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
+import importlib.util
 import json
+import platform
 import re
 import sys
 from collections import defaultdict
@@ -18,6 +24,10 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from . import __version__
+
+
+class CLIError(Exception):
+    """A user-facing CLI failure: reported as a one-line message, never a traceback."""
 
 
 @dataclass
@@ -38,7 +48,7 @@ class _Bucket:
 
 
 def _read_records(path: str) -> Iterator[dict[str, Any]]:
-    stream: TextIO = sys.stdin if path == "-" else open(path, encoding="utf-8")
+    stream: TextIO = sys.stdin if path == "-" else _open_records(path)
     try:
         for line_no, line in enumerate(stream, start=1):
             line = line.strip()
@@ -51,6 +61,22 @@ def _read_records(path: str) -> Iterator[dict[str, Any]]:
     finally:
         if stream is not sys.stdin:
             stream.close()
+
+
+def _open_records(path: str) -> TextIO:
+    """Open a cost file, turning filesystem errors into a friendly :class:`CLIError`."""
+    try:
+        return open(path, encoding="utf-8")
+    except FileNotFoundError:
+        raise CLIError(
+            f"no such cost file: {path}\n"
+            "Cost records are written by the CostTracking middleware "
+            "(e.g. sink='jsonl://costs.jsonl'). Pass '-' to read from stdin."
+        ) from None
+    except IsADirectoryError:
+        raise CLIError(f"{path} is a directory, not a cost JSONL file") from None
+    except OSError as exc:
+        raise CLIError(f"could not read {path}: {exc.strerror or exc}") from None
 
 
 def _rollup(
@@ -258,6 +284,56 @@ def _wrap(args: argparse.Namespace) -> int:
     return 0
 
 
+#: (extra, import name, distribution name, what installing it unlocks).
+_EXTRAS: tuple[tuple[str, str, str, str], ...] = (
+    ("server", "mcp", "mcp", "serving tools over MCP (harness.run())"),
+    ("otel", "opentelemetry", "opentelemetry-api", "OTELTracing span export"),
+    ("metrics", "prometheus_client", "prometheus-client", "Prometheus metrics backend"),
+    ("tokens", "tiktoken", "tiktoken", "exact token counting (else a chars/4 heuristic)"),
+    ("redis", "redis", "redis", "RedisQuotaStore: quotas shared across processes"),
+    ("schema", "jsonschema", "jsonschema", "SchemaGuard argument validation"),
+    ("auth", "jwt", "PyJWT", "AzureADAuth JWT validation"),
+)
+
+
+def _installed_version(import_name: str, dist_name: str) -> str | None:
+    """Return the installed version of an optional dependency, or None if it's absent."""
+    try:
+        if importlib.util.find_spec(import_name) is None:
+            return None
+    except (ImportError, ValueError):
+        return None
+    try:
+        return importlib.metadata.version(dist_name)
+    except importlib.metadata.PackageNotFoundError:
+        return "installed"
+
+
+def _doctor(args: argparse.Namespace) -> int:
+    """Report the environment: version, interpreter, and which extras are installed."""
+    print(f"mcp-harness {__version__}")
+    print(f"python      {platform.python_version()} ({sys.executable})")
+    print()
+
+    width = max(len(extra) for extra, _, _, _ in _EXTRAS)
+    missing: list[str] = []
+    for extra, import_name, dist_name, unlocks in _EXTRAS:
+        version = _installed_version(import_name, dist_name)
+        if version is None:
+            missing.append(extra)
+            print(f"  [ ] {extra:<{width}}  -- {unlocks}")
+        else:
+            print(f"  [x] {extra:<{width}}  {dist_name} {version}")
+
+    print()
+    if missing:
+        print("Missing extras are optional; each degrades gracefully. Install with:")
+        print(f"  pip install 'mcp-harness[{','.join(missing)}]'")
+    else:
+        print("All optional extras are installed.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="mcp-harness", description=__doc__)
     parser.add_argument("--version", action="version", version=f"mcp-harness {__version__}")
@@ -295,13 +371,23 @@ def build_parser() -> argparse.ArgumentParser:
     wrap.add_argument("--out", default=None, help="Output path (default: governed_<stem>.py).")
     wrap.add_argument("--force", action="store_true", help="Overwrite if the output exists.")
     wrap.set_defaults(func=_wrap)
+
+    doctor = sub.add_parser(
+        "doctor",
+        help="Report the installed version and which optional extras are available.",
+    )
+    doctor.set_defaults(func=_doctor)
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except CLIError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":  # pragma: no cover

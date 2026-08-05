@@ -17,10 +17,11 @@ import asyncio
 import functools
 import importlib.util
 import inspect
+import warnings
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from ..errors import HarnessError, MCPNotInstalled
+from ..errors import HarnessError, MCPNotInstalled, ToolNotFound
 from .context import CallStatus, NextCall, ToolCallContext, ToolSpec
 from .middleware import Middleware, Pipeline
 from .principal import Principal
@@ -180,7 +181,7 @@ class Harness:
         """
         spec = self._tools.get(tool_name)
         if spec is None:
-            raise KeyError(f"No tool registered named '{tool_name}'")
+            raise ToolNotFound(tool_name, self._tools.keys())
 
         ctx = ToolCallContext(
             tool=tool_name,
@@ -277,6 +278,46 @@ class Harness:
             return dict(get_http_headers() or {})
         except Exception:
             return {}
+
+    # -- shutdown ---------------------------------------------------------------------------
+
+    async def aclose(self) -> None:
+        """Flush and release resources held by the pipeline.
+
+        Calls ``aclose()`` on every middleware that defines one — draining :class:`AuditLog`'s
+        background queue, closing sinks, and so on — so a graceful shutdown (or the end of a
+        test) doesn't lose buffered records. Middleware without ``aclose`` is skipped, and one
+        layer failing to close never prevents the rest from closing::
+
+            harness = Harness(..., middleware=[AuditLog(sink="jsonl://audit.jsonl")])
+            try:
+                harness.run()
+            finally:
+                asyncio.run(harness.aclose())
+
+        Also usable as an async context manager: ``async with Harness(...) as harness:``.
+        """
+        for mw in self._pipeline.middleware:
+            aclose = getattr(mw, "aclose", None)
+            if aclose is None:
+                continue
+            try:
+                result = aclose()
+                if inspect.isawaitable(result):
+                    await result
+            except Exception as exc:  # noqa: BLE001 - one bad layer must not block the rest
+                warnings.warn(
+                    f"error closing middleware "
+                    f"'{getattr(mw, 'name', type(mw).__name__)}': {exc}",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+
+    async def __aenter__(self) -> Harness:
+        return self
+
+    async def __aexit__(self, *exc_info: Any) -> None:
+        await self.aclose()
 
     def run(self, transport: str = "stdio", **kwargs: Any) -> None:
         """Serve the harnessed tools over MCP. Requires the ``mcp`` SDK (``mcp-harness[server]``).

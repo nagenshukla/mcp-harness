@@ -11,8 +11,10 @@ from mcp_harness.errors import (
     AuthenticationError,
     AuthorizationError,
     CircuitOpen,
+    HarnessError,
     PolicyDenied,
     QuotaExceeded,
+    ToolNotFound,
 )
 from mcp_harness.testing import HarnessTestClient, MockPrincipal
 
@@ -90,6 +92,36 @@ async def test_unknown_tool_raises():
     h = Harness(name="t")
     with pytest.raises(KeyError):
         await h.dispatch("missing", {})
+
+
+async def test_unknown_tool_raises_tool_not_found_listing_registered_tools():
+    h = Harness(name="t")
+
+    @h.tool()
+    async def search(q: str) -> str:
+        return q
+
+    @h.tool()
+    async def lookup(q: str) -> str:
+        return q
+
+    with pytest.raises(ToolNotFound) as excinfo:
+        await h.dispatch("serach", {})
+
+    exc = excinfo.value
+    assert exc.tool == "serach"
+    assert sorted(exc.available) == ["lookup", "search"]
+    # Readable message (no KeyError repr quoting), and it names the real tools.
+    assert str(exc) == "No tool registered named 'serach'. Registered tools: lookup, search"
+    # Catchable both as the harness's own error type and as a plain KeyError.
+    assert isinstance(exc, HarnessError) and isinstance(exc, KeyError)
+
+
+async def test_unknown_tool_message_when_no_tools_registered():
+    h = Harness(name="t")
+    with pytest.raises(ToolNotFound) as excinfo:
+        await h.dispatch("missing", {})
+    assert "No tools are registered" in str(excinfo.value)
 
 
 async def test_tool_exception_propagates():

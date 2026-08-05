@@ -6,6 +6,7 @@ import io
 import json
 import sys
 import threading
+import urllib.error
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -104,9 +105,15 @@ async def test_callable_sink_emit_supports_sync_and_async() -> None:
 
 
 class _CapturingHandler(BaseHTTPRequestHandler):
-    """Records each POST's path, headers, and JSON body on the class itself."""
+    """Records each POST's path, headers, and JSON body on the class itself.
+
+    ``fail_times`` makes the next N requests answer with ``fail_status`` before succeeding,
+    so retry behaviour can be exercised against a real socket.
+    """
 
     received: list[dict[str, object]] = []
+    fail_times: int = 0
+    fail_status: int = 503
 
     def do_POST(self) -> None:  # noqa: N802 - required by BaseHTTPRequestHandler
         length = int(self.headers["Content-Length"])
@@ -119,6 +126,11 @@ class _CapturingHandler(BaseHTTPRequestHandler):
                 "json": json.loads(body),
             }
         )
+        if _CapturingHandler.fail_times > 0:
+            _CapturingHandler.fail_times -= 1
+            self.send_response(_CapturingHandler.fail_status)
+            self.end_headers()
+            return
         self.send_response(200)
         self.end_headers()
 
@@ -129,6 +141,8 @@ class _CapturingHandler(BaseHTTPRequestHandler):
 @pytest.fixture
 def http_server() -> Iterator[str]:
     _CapturingHandler.received = []
+    _CapturingHandler.fail_times = 0
+    _CapturingHandler.fail_status = 503
     server = HTTPServer(("127.0.0.1", 0), _CapturingHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -163,3 +177,69 @@ async def test_http_sink_via_resolve_sink_round_trip(http_server: str) -> None:
     await sink.emit(_FakeRecord())
 
     assert _CapturingHandler.received[0]["path"] == "/ingest-resolved"
+
+
+async def test_http_sink_retries_transient_server_errors(http_server: str) -> None:
+    _CapturingHandler.fail_times = 2  # two 503s, then a 200
+    sink = HTTPSink(f"{http_server}/ingest", retries=2, backoff=0)
+
+    await sink.emit(_FakeRecord())
+
+    # Three attempts reached the collector; the record was delivered rather than lost.
+    assert len(_CapturingHandler.received) == 3
+
+
+async def test_http_sink_gives_up_after_the_configured_retries(http_server: str) -> None:
+    _CapturingHandler.fail_times = 10
+    sink = HTTPSink(f"{http_server}/ingest", retries=2, backoff=0)
+
+    with pytest.raises(urllib.error.HTTPError):
+        await sink.emit(_FakeRecord())
+
+    assert len(_CapturingHandler.received) == 3  # the first attempt plus two retries
+
+
+async def test_http_sink_does_not_retry_client_errors(http_server: str) -> None:
+    _CapturingHandler.fail_times = 10
+    _CapturingHandler.fail_status = 400  # a bad request won't get better on attempt two
+    sink = HTTPSink(f"{http_server}/ingest", retries=3, backoff=0)
+
+    with pytest.raises(urllib.error.HTTPError):
+        await sink.emit(_FakeRecord())
+
+    assert len(_CapturingHandler.received) == 1
+
+
+async def test_http_sink_retries_rate_limiting(http_server: str) -> None:
+    _CapturingHandler.fail_times = 1
+    _CapturingHandler.fail_status = 429  # the one 4xx worth retrying
+    sink = HTTPSink(f"{http_server}/ingest", retries=2, backoff=0)
+
+    await sink.emit(_FakeRecord())
+
+    assert len(_CapturingHandler.received) == 2
+
+
+def test_http_sink_retry_classification() -> None:
+    def http_error(code: int) -> urllib.error.HTTPError:
+        return urllib.error.HTTPError(
+            "http://example.invalid", code, "err", hdrs=None, fp=None  # type: ignore[arg-type]
+        )
+
+    assert HTTPSink._is_retryable(http_error(500)) is True
+    assert HTTPSink._is_retryable(http_error(429)) is True
+    assert HTTPSink._is_retryable(http_error(404)) is False
+    assert HTTPSink._is_retryable(http_error(401)) is False
+    assert HTTPSink._is_retryable(urllib.error.URLError("connection refused")) is True
+    assert HTTPSink._is_retryable(TimeoutError()) is True
+    assert HTTPSink._is_retryable(ValueError("bad record")) is False
+
+
+async def test_http_sink_retries_disabled(http_server: str) -> None:
+    _CapturingHandler.fail_times = 1
+    sink = HTTPSink(f"{http_server}/ingest", retries=0)
+
+    with pytest.raises(urllib.error.HTTPError):
+        await sink.emit(_FakeRecord())
+
+    assert len(_CapturingHandler.received) == 1

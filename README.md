@@ -135,12 +135,42 @@ or stack the whole thing.
 | `mcp_harness.policy` | `AllowList` / `DenyList` (YAML, argument constraints), `SchemaGuard` (JSON Schema argument validation), `PIIRedactor` |
 | `mcp_harness.resilience` | `CircuitBreaker`, `Retry` decorators for individual tools |
 | `mcp_harness.testing` | `HarnessTestClient`, `MockPrincipal`, pytest fixtures |
-| `mcp-harness` CLI | `daily-rollup` spend reports (table or `--json`), `wrap` an existing server, `init` a new one |
+| `mcp-harness` CLI | `daily-rollup` spend reports (table or `--json`), `wrap` an existing server, `init` a new one, `doctor` to check the install |
 
 Optional integrations degrade gracefully: `OTELTracing` is a no-op (warned once) without the
 `otel` extra; `Metrics` falls back to an in-memory backend without `prometheus-client`; cost token
 counting uses a heuristic without `tiktoken`; `RedisQuotaStore` and `SchemaGuard` raise a clear
 `HarnessError` pointing at the right extra (`[redis]` / `[schema]`) if used without it installed.
+
+Run `mcp-harness doctor` to see which of those are active in your environment:
+
+```console
+$ mcp-harness doctor
+mcp-harness 0.2.0
+python      3.12.0 (/usr/local/bin/python)
+
+  [x] server   mcp 1.28.1
+  [ ] otel     -- OTELTracing span export
+  [x] metrics  prometheus-client 0.21.1
+  [ ] tokens   -- exact token counting (else a chars/4 heuristic)
+```
+
+## Shutting down cleanly
+
+`AuditLog` writes through a background queue, and sinks may hold files or sockets. Closing the
+harness drains every layer that needs it, so nothing buffered is lost on exit:
+
+```python
+async with Harness(name="my-mcp", middleware=[AuditLog(sink="jsonl://audit.jsonl")]) as harness:
+    ...  # serve, or drive it from tests
+
+# or explicitly, e.g. in a `finally:` around harness.run()
+await harness.aclose()
+```
+
+Governance never fails a call it didn't mean to reject: a sink that can't write warns and drops
+the record instead of turning a successful tool call into an error, and `HTTPSink` retries
+connection failures, timeouts, `429`s, and `5xx`s before giving up.
 
 ## Testing your server
 
@@ -178,6 +208,11 @@ async def test_finance_can_search(harness_client):  # fixture auto-registered
 **`HarnessError: ... requires ... Install it with: pip install 'mcp-harness[extra]'`** — an
 optional integration (`RedisQuotaStore`, `SchemaGuard`, `AzureADAuth`, `harness.run()` itself)
 needs its extra installed. The error names the exact extra; install it and re-run.
+
+**An optional integration seems inactive (no spans, approximate token counts, no Prometheus
+metrics)** — run `mcp-harness doctor`. It lists every extra with an `[x]`/`[ ]` marker and prints
+the interpreter it's running under, which is usually the answer when the extra *is* installed but
+into a different environment.
 
 **`mcp-harness` command not found right after `pip install mcp-harness`** — pip warns about this
 at install time (`The script mcp-harness.exe is installed in ... which is not on PATH`) but it's

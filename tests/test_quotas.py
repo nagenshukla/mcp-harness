@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import time
 
 import pytest
 
 from mcp_harness import Harness, QuotaExceeded
 from mcp_harness.governance import Quotas
-from mcp_harness.governance.quotas import InMemoryQuotaStore
+from mcp_harness.governance.quotas import InMemoryQuotaStore, _TokenBucket
 from mcp_harness.testing import HarnessTestClient, MockPrincipal
 
 
@@ -89,3 +90,58 @@ async def test_no_limits_passes_through():
     client = HarnessTestClient(h, principal=MockPrincipal())
     for _ in range(100):
         assert await client.call("ping") == "pong"
+
+
+def test_in_memory_store_sweeps_idle_refilled_buckets():
+    store = InMemoryQuotaStore(idle_ttl=60.0)
+    now = time.monotonic()
+
+    for i in range(50):
+        store.rate_check(f"principal:user-{i}", 60)
+    assert len(store._buckets) == 50
+
+    # Nothing is idle yet, so nothing is dropped.
+    assert store.sweep(now) == 0
+    assert len(store._buckets) == 50
+
+    # Well past both the idle TTL and the time needed to refill to capacity.
+    assert store.sweep(now + 3600) == 50
+    assert store._buckets == {}
+
+
+def test_sweeping_a_bucket_does_not_change_the_decision_it_would_have_made():
+    store = InMemoryQuotaStore(idle_ttl=0.0)
+    for _ in range(60):
+        assert store.rate_check("principal:a", 60)[0] is True
+    assert store.rate_check("principal:a", 60)[0] is False  # bucket now empty
+
+    # A bucket is only swept once it would have refilled anyway, so the caller sees the
+    # same "allowed" answer whether or not the sweep happened.
+    assert store.sweep(time.monotonic() + 3600) == 1
+    assert store.rate_check("principal:a", 60)[0] is True
+
+
+def test_partially_refilled_bucket_survives_a_sweep():
+    store = InMemoryQuotaStore(idle_ttl=0.0)
+    store.rate_check("principal:a", 60)  # 60/min -> a full refill takes 60s
+    bucket = store._buckets["principal:a"]
+
+    # 10s idle: past idle_ttl, but not long enough to be back at capacity.
+    assert bucket.is_idle(bucket.updated + 10, 0.0) is False
+    assert store.sweep(bucket.updated + 10) == 0
+    assert "principal:a" in store._buckets
+
+
+async def test_rate_checks_trigger_periodic_sweeps():
+    store = InMemoryQuotaStore(idle_ttl=0.0, sweep_every=10)
+    store._buckets["stale"] = _TokenBucket(
+        capacity=60.0, refill_per_sec=1.0, tokens=0.0, updated=time.monotonic() - 3600
+    )
+
+    for _ in range(9):
+        store.rate_check("principal:live", 600)
+    assert "stale" in store._buckets  # not yet at the sweep interval
+
+    store.rate_check("principal:live", 600)
+    assert "stale" not in store._buckets
+    assert "principal:live" in store._buckets  # the active bucket is untouched

@@ -156,3 +156,48 @@ async def test_pii_redaction_middleware_redacts_arguments():
     client = HarnessTestClient(h, principal=MockPrincipal())
     result = await client.call("echo", {"note": "contact secret@corp.com"})
     assert result["note"] == "contact [REDACTED_EMAIL]"
+
+
+async def test_allow_list_denial_names_the_blocked_argument():
+    h = _build(
+        AllowList([Rule(principals={"svc-a"}, tools=["issue_refund"], args={"region": {"us"}})])
+    )
+    client = HarnessTestClient(h, principal=MockPrincipal("svc-a"))
+
+    with pytest.raises(PolicyDenied) as excinfo:
+        await client.call("issue_refund", {"customer_id": "c1", "region": "eu"})
+
+    # Says which constraint failed, without echoing the rejected value back.
+    assert "argument constraint not satisfied for 'region'" in str(excinfo.value)
+    assert "eu" not in str(excinfo.value)
+
+
+async def test_allow_list_denial_names_every_blocked_argument_across_rules():
+    h = _build(
+        AllowList(
+            [
+                Rule(principals={"svc-a"}, tools=["issue_refund"], args={"region": {"us"}}),
+                Rule(
+                    principals={"svc-a"},
+                    tools=["issue_refund"],
+                    args={"customer_id": {"c-allowed"}},
+                ),
+            ]
+        )
+    )
+    client = HarnessTestClient(h, principal=MockPrincipal("svc-a"))
+
+    with pytest.raises(PolicyDenied) as excinfo:
+        await client.call("issue_refund", {"customer_id": "c1", "region": "eu"})
+
+    message = str(excinfo.value)
+    assert "argument constraints not satisfied" in message
+    assert "'region'" in message and "'customer_id'" in message
+
+
+async def test_allow_list_unmatched_principal_reason_is_unchanged():
+    h = _build(AllowList([Rule(teams={"finance"}, tools=["search_customer"])]))
+    client = HarnessTestClient(h, principal=MockPrincipal("svc-b", team="platform"))
+
+    with pytest.raises(PolicyDenied, match="principal 'svc-b' is not permitted"):
+        await client.call("search_customer", {"customer_id": "c1"})

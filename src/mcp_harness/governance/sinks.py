@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import urllib.error
 import urllib.request
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
@@ -86,6 +87,18 @@ class HTTPSink(Sink):
     ingestion endpoint, or any other HTTP-reachable collector without depending on a specific
     cloud SDK. For high-volume production use, put a queue in front of it: each ``emit`` blocks
     (in a worker thread) for the HTTP round-trip, so a slow endpoint slows down emission.
+
+    Transient failures -- connection resets, timeouts, ``429``, and ``5xx`` -- are retried with
+    exponential backoff, since a collector restart shouldn't cost a batch of audit or cost
+    records. Permanent failures (``4xx`` other than ``429``: a bad URL, a rejected token) are
+    raised immediately; retrying them only delays the error.
+
+    Args:
+        url: Collector endpoint.
+        headers: Extra request headers (e.g. an auth token).
+        timeout: Per-attempt socket timeout in seconds.
+        retries: Extra attempts after the first for retryable failures. ``0`` disables retrying.
+        backoff: Base delay in seconds; attempt *n* waits ``backoff * 2**n``.
     """
 
     def __init__(
@@ -94,14 +107,34 @@ class HTTPSink(Sink):
         *,
         headers: Mapping[str, str] | None = None,
         timeout: float = 5.0,
+        retries: int = 2,
+        backoff: float = 0.5,
     ) -> None:
         self.url = url
         self.headers = {"Content-Type": "application/json", **(headers or {})}
         self.timeout = timeout
+        self.retries = max(0, retries)
+        self.backoff = backoff
 
     async def emit(self, record: Record) -> None:
         body = json.dumps(record.to_dict(), default=str).encode("utf-8")
-        await asyncio.to_thread(self._post, body)
+        for attempt in range(self.retries + 1):
+            try:
+                await asyncio.to_thread(self._post, body)
+                return
+            except Exception as exc:  # noqa: BLE001 - re-raised unless retryable
+                if attempt >= self.retries or not self._is_retryable(exc):
+                    raise
+                await asyncio.sleep(self.backoff * (2**attempt))
+
+    @staticmethod
+    def _is_retryable(exc: BaseException) -> bool:
+        """True for failures a later attempt could plausibly survive."""
+        if isinstance(exc, urllib.error.HTTPError):
+            return exc.code == 429 or exc.code >= 500
+        # URLError covers DNS failures, refused connections, and resets; TimeoutError covers
+        # a socket timeout raised directly by the underlying connection.
+        return isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError))
 
     def _post(self, body: bytes) -> None:
         request = urllib.request.Request(self.url, data=body, headers=self.headers, method="POST")
