@@ -28,6 +28,8 @@ Quick start::
 
 from __future__ import annotations
 
+import importlib.metadata
+
 from .core import Harness, Principal, ToolCallContext
 from .errors import (
     AuthenticationError,
@@ -40,7 +42,11 @@ from .errors import (
     ToolNotFound,
 )
 
-__version__ = "0.2.0"
+try:
+    __version__ = importlib.metadata.version("mcp-harness")
+except importlib.metadata.PackageNotFoundError:  # pragma: no cover - source tree, not installed
+    # Running straight from a checkout (e.g. PYTHONPATH=src) with nothing installed.
+    __version__ = "0.0.0+unknown"
 
 __all__ = [
     "Harness",

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
+import re
 
 from mcp_harness import __version__, cli
 from mcp_harness.cli import main
@@ -156,3 +158,11 @@ def test_doctor_handles_an_extra_present_without_distribution_metadata(monkeypat
     assert rc == 0
     # A module importable from source (no dist-info) still reads as present, not missing.
     assert "installed" in out
+
+
+def test_version_is_resolved_from_package_metadata():
+    # __version__ is derived (hatch-vcs -> tag -> installed metadata), not hardcoded, so guard
+    # against the not-installed fallback silently becoming the reported version.
+    assert __version__ == importlib.metadata.version("mcp-harness")
+    assert __version__ != "0.0.0+unknown"
+    assert re.match(r"^\d+\.\d+\.\d+", __version__), __version__

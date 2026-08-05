@@ -1,10 +1,11 @@
 [build-system]
-requires = ["hatchling>=1.21"]
+requires = ["hatchling>=1.21", "hatch-vcs>=0.4"]
 build-backend = "hatchling.build"
 
 [project]
 name = "mcp-harness"
-version = "0.2.0"
+# Derived from the git tag at build time (see [tool.hatch.version]); never written by hand.
+dynamic = ["version"]
 description = "Enterprise governance middleware for MCP servers: cost attribution, auth, observability, quotas, audit, and policy — composable around the official MCP Python SDK."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -94,6 +95,11 @@ mcp-harness = "mcp_harness.cli:main"
 
 [project.entry-points.pytest11]
 mcp_harness = "mcp_harness.testing.fixtures"
+
+[tool.hatch.version]
+# The `v0.2.0` tag *is* the version. Nothing to bump in a commit, so a tag and a released
+# version can't disagree. Between tags, builds report a dev version (0.2.1.devN+g<sha>).
+source = "vcs"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mcp_harness"]

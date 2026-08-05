@@ -51,10 +51,24 @@ the whole tree on demand.
 
 ## Cutting a release
 
-1. Bump the version in `pyproject.toml` and `mcp_harness.__version__`, update `CHANGELOG.md`.
-2. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`.
+**The tag is the version.** `hatch-vcs` derives it at build time, so there is nothing to bump
+in `pyproject.toml` or `mcp_harness.__version__` — a tag and a released version cannot disagree.
+
+1. In `CHANGELOG.md`, rename the `## [Unreleased]` heading to `## [X.Y.Z] - <today>`, add a
+   fresh empty `## [Unreleased]` above it, and update the link refs at the bottom. Merge to
+   `main`.
+2. Tag the merge commit on `main` and push: `git tag v0.2.0 && git push origin v0.2.0` — or
+   create the same tag through the GitHub *Releases* UI with `Target: main`. Either fires the
+   workflow. The leading `v` is required.
 3. The `release.yml` workflow builds and publishes to PyPI via Trusted Publishing (no tokens).
    This requires a one-time trusted-publisher setup on the PyPI project settings page.
+
+A PyPI version is immutable: if a publish half-succeeds, that number is spent and the fix is
+`X.Y.Z+1`, not a re-upload.
+
+Between tags, builds and `mcp-harness --version` report a dev version like
+`0.2.1.dev4+g19047dd`. In an editable install the reported version is whatever was current when
+you last ran `pip install -e .`, so re-run it if you need `--version` to be accurate locally.
 
 ## License
 

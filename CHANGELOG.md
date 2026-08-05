@@ -72,6 +72,11 @@ the governance layers were hardened against their own failure modes.
   --json`, and `doctor`; new "Troubleshooting" and "Shutting down cleanly" sections; `doctor`
   sample output under optional integrations; `RedisQuotaStore`'s new status under
   Compatibility & status.
+- **The git tag is now the single source of the version.** `hatch-vcs` derives it at build time,
+  so `pyproject.toml` declares `dynamic = ["version"]` and `mcp_harness.__version__` reads
+  installed package metadata instead of a hardcoded literal — releasing is a tag, with nothing
+  to bump and nothing that can drift out of sync. Between tags, builds report a dev version
+  (`0.2.1.dev4+g19047dd`).
 - CI caches pip dependencies via `actions/setup-python`'s built-in cache for faster runs.
 - `testing.fixtures.make_principal` / `harness_client` pytest fixtures declare precise
   `Protocol`-based return types instead of being implicitly untyped.
