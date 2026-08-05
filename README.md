@@ -146,7 +146,7 @@ Run `mcp-harness doctor` to see which of those are active in your environment:
 
 ```console
 $ mcp-harness doctor
-mcp-harness 0.4.0
+mcp-harness 0.2.0
 python      3.12.0 (/usr/local/bin/python)
 
   [x] server   mcp 1.28.1
