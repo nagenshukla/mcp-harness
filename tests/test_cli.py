@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
-import re
+
+from packaging.version import Version
 
 from mcp_harness import __version__, cli
 from mcp_harness.cli import main
@@ -165,4 +166,6 @@ def test_version_is_resolved_from_package_metadata():
     # against the not-installed fallback silently becoming the reported version.
     assert __version__ == importlib.metadata.version("mcp-harness")
     assert __version__ != "0.0.0+unknown"
-    assert re.match(r"^\d+\.\d+\.\d+", __version__), __version__
+    # Any PEP 440 form is fine -- a tagged build is "0.2.0", between tags it's a dev version
+    # like "0.2.1.dev4+g19047dd", and a checkout without tags gives "0.1.dev1+g19047dd".
+    Version(__version__)  # raises InvalidVersion if it is not parseable

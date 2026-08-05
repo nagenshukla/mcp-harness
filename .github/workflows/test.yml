@@ -23,6 +23,10 @@ jobs:
         python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7
+        with:
+          # hatch-vcs reads the version from the git tag; the default shallow checkout
+          # fetches none, leaving every install at setuptools_scm's 0.1.dev1 fallback.
+          fetch-depth: 0
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v7
@@ -50,6 +54,8 @@ jobs:
     needs: test
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # else the built artifacts carry the 0.1.dev1 fallback version
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
