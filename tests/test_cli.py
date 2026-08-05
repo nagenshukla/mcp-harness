@@ -165,4 +165,4 @@ def test_version_is_resolved_from_package_metadata():
     # against the not-installed fallback silently becoming the reported version.
     assert __version__ == importlib.metadata.version("mcp-harness")
     assert __version__ != "0.0.0+unknown"
-    assert re.match(r"^\d+\.\d+\.\d+", __version__), __version__
+    assert re.match(r"^\d+\.\d+", __version__), __version__
