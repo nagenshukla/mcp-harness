@@ -181,7 +181,7 @@ class Harness:
         """
         spec = self._tools.get(tool_name)
         if spec is None:
-            raise ToolNotFound(tool_name, self._tools)
+            raise ToolNotFound(tool_name, self._tools.keys())
 
         ctx = ToolCallContext(
             tool=tool_name,

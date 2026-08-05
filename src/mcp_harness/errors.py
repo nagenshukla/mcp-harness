@@ -8,7 +8,7 @@ propagate naturally across the wire without any special handling.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable
 
 
 class HarnessError(Exception):
@@ -33,7 +33,7 @@ class ToolNotFound(HarnessError, KeyError):
     catches it.
     """
 
-    def __init__(self, tool: str, available: Sequence[str] = ()) -> None:
+    def __init__(self, tool: str, available: Iterable[str] = ()) -> None:
         self.tool = tool
         self.available = list(available)
         message = f"No tool registered named '{tool}'"
