@@ -79,6 +79,9 @@ dev = [
     "pytest-asyncio>=0.23",
     "ruff>=0.5",
     "mypy>=1.10",
+    # Used by the tests to assert __version__ is valid PEP 440 (arrives transitively via
+    # pytest/build anyway; declared so the test doesn't rely on that).
+    "packaging>=23.0",
     "types-PyYAML>=6.0",
     "build>=1.2",
     "twine>=5.0",
